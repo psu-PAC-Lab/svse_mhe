@@ -32,11 +32,15 @@ class SVSE_MHE_Node : public rclcpp::Node
         void odometry_callback(const nav_msgs::msg::Odometry::SharedPtr msg);
 
         // timer
-        rclcpp::TimerBase::SharedPtr timer_;
+        rclcpp::TimerBase::SharedPtr timer;
         void timer_callback();
 
         // parameters
         double loop_time = 0.1; // default time step in seconds
+
+        // fields
+        std::shared_ptr<sensor_msgs::msg::Imu> latest_imu_msg;
+        std::shared_ptr<nav_msgs::msg::Odometry> latest_odometry_msg;
 
 };
 

@@ -13,11 +13,38 @@ find_package(sensor_msgs REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(nav_msgs REQUIRED)
 
-# include path
-include_directories(
-  include
-  extern/ZonoOpt/include
+# add executable
+add_executable(svse_mhe_node
+  src/svse_mhe_node.cpp
 )
+target_include_directories(svse_mhe_node PUBLIC
+  include/svse-mhe
+  extern/ZonoOpt/include
+  extern/ZonoOpt/extern/eigen
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include>
+)
+
+ament_target_dependencies(svse_mhe_node
+  rclcpp
+  sensor_msgs
+  nav_msgs
+)
+
+install(TARGETS svse_mhe_node
+  DESTINATION lib/${PROJECT_NAME}
+)
+
+# install launch files
+# install(DIRECTORY launch
+#   DESTINATION share/${PROJECT_NAME}
+# )
+
+# install config files
+install(DIRECTORY config
+  DESTINATION share/${PROJECT_NAME}
+) 
+
 
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
