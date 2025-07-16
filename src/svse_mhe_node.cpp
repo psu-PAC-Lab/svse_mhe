@@ -23,6 +23,11 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->get_parameter("imu_topic", this->imu_topic);
     this->get_parameter("odometry_topic", this->odometry_topic);
 
+    // logging
+    RCLCPP_INFO(this->get_logger(), "Loop time: %f seconds", this->loop_time);
+    RCLCPP_INFO(this->get_logger(), "IMU topic: %s", this->imu_topic.c_str());
+    RCLCPP_INFO(this->get_logger(), "Odometry topic: %s", this->odometry_topic.c_str());
+
     // create subscribers
     this->imu_sub = this->create_subscription<sensor_msgs::msg::Imu>(
         this->imu_topic, 10, std::bind(&SVSE_MHE_Node::imu_callback, this, std::placeholders::_1));

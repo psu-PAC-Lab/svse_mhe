@@ -14,10 +14,10 @@ find_package(rclcpp REQUIRED)
 find_package(nav_msgs REQUIRED)
 
 # add executable
-add_executable(svse_mhe_node
+add_executable(svse_mhe
   src/svse_mhe_node.cpp
 )
-target_include_directories(svse_mhe_node PUBLIC
+target_include_directories(svse_mhe PUBLIC
   include/svse_mhe
   extern/ZonoOpt/include
   extern/ZonoOpt/extern/eigen
@@ -36,9 +36,9 @@ install(TARGETS svse_mhe
 )
 
 # install launch files
-# install(DIRECTORY launch
-#   DESTINATION share/${PROJECT_NAME}
-# )
+install(DIRECTORY launch
+  DESTINATION share/${PROJECT_NAME}
+)
 
 # install config files
 install(DIRECTORY config
