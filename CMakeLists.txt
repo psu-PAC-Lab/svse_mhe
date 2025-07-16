@@ -18,20 +18,20 @@ add_executable(svse_mhe_node
   src/svse_mhe_node.cpp
 )
 target_include_directories(svse_mhe_node PUBLIC
-  include/svse-mhe
+  include/svse_mhe
   extern/ZonoOpt/include
   extern/ZonoOpt/extern/eigen
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>
 )
 
-ament_target_dependencies(svse_mhe_node
+ament_target_dependencies(svse_mhe
   rclcpp
   sensor_msgs
   nav_msgs
 )
 
-install(TARGETS svse_mhe_node
+install(TARGETS svse_mhe
   DESTINATION lib/${PROJECT_NAME}
 )
 

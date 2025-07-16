@@ -1,3 +1,5 @@
 /svse_mhe:
   ros__parameters:
     loop_time: 0.1
+    imu_topic: "/imu_broadcaster/imu"
+    odometry_topic: "/rosbot_base_controller/odom"

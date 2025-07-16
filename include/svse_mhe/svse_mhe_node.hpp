@@ -37,6 +37,8 @@ class SVSE_MHE_Node : public rclcpp::Node
 
         // parameters
         double loop_time = 0.1; // default time step in seconds
+        std::string imu_topic = "imu";
+        std::string odometry_topic = "odometry";
 
         // fields
         std::shared_ptr<sensor_msgs::msg::Imu> latest_imu_msg;

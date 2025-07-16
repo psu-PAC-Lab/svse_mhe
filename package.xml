@@ -7,6 +7,10 @@
   <maintainer email="joshrobbins11@gmail.com">joshr</maintainer>
   <license>MIT</license>
 
+  <depend>rclcpp</depend>
+  <depend>sensor_msgs</depend>
+  <depend>nav_msgs</depend>
+
   <buildtool_depend>ament_cmake</buildtool_depend>
 
   <test_depend>ament_lint_auto</test_depend>

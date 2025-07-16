@@ -5,8 +5,8 @@ RUN apt update && apt install -y \
     ros-jazzy-nav-msgs \
     && rm -rf /var/lib/apt/lists/*
 
-COPY . /ros2_ws/src/svse-mhe
+COPY . /ros2_ws/src/svse_mhe
 RUN cd /ros2_ws && \
     . /opt/ros/jazzy/setup.sh && \
     colcon build --symlink-install && \
-    rm -rf /ros2_ws/src/svse-mhe/build /ros2_ws/src/svse-mhe/install
+    rm -rf /ros2_ws/src/svse_mhe/build /ros2_ws/src/svse_mhe/install

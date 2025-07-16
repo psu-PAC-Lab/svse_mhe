@@ -15,15 +15,19 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
 {
     // declare parameters
     this->declare_parameter<double>("loop_time", this->loop_time);
+    this->declare_parameter<std::string>("imu_topic", this->imu_topic);
+    this->declare_parameter<std::string>("odometry_topic", this->odometry_topic);
 
     // get parameters
     this->get_parameter("loop_time", this->loop_time);
+    this->get_parameter("imu_topic", this->imu_topic);
+    this->get_parameter("odometry_topic", this->odometry_topic);
 
     // create subscribers
     this->imu_sub = this->create_subscription<sensor_msgs::msg::Imu>(
-        "imu", 10, std::bind(&SVSE_MHE_Node::imu_callback, this, std::placeholders::_1));
+        this->imu_topic, 10, std::bind(&SVSE_MHE_Node::imu_callback, this, std::placeholders::_1));
     this->odometry_sub = this->create_subscription<nav_msgs::msg::Odometry>(
-        "odometry", 10, std::bind(&SVSE_MHE_Node::odometry_callback, this, std::placeholders::_1));
+        this->odometry_topic, 10, std::bind(&SVSE_MHE_Node::odometry_callback, this, std::placeholders::_1));
 
     // start timer
     this->timer = this->create_wall_timer(static_cast<std::chrono::duration<double>>(this->loop_time), std::bind(&SVSE_MHE_Node::timer_callback, this));
