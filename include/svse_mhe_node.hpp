@@ -1,0 +1,45 @@
+#ifndef SVSE_MHE_NODE_HPP__
+#define SVSE_MHE_NODE_HPP__
+
+#include <chrono>
+#include <memory>
+#include <functional>
+#include <sstream>
+#include <exception>
+#include <utility>
+#include <map>
+#include <string>
+
+#include "ZonoOpt.hpp"
+#include "rclcpp/rclcpp.hpp"
+#include "sensor_msgs/msg/imu.hpp"
+#include "nav_msgs/msg/odometry.hpp"
+
+using namespace std::chrono_literals;
+
+class SVSE_MHE_Node : public rclcpp::Node 
+{
+    public:
+        SVSE_MHE_Node();
+
+    private:
+        // subscribers
+        rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_sub;
+        rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odometry_sub;
+
+        // subscriber callbacks
+        void imu_callback(const sensor_msgs::msg::Imu::SharedPtr msg);
+        void odometry_callback(const nav_msgs::msg::Odometry::SharedPtr msg);
+
+        // timer
+        rclcpp::TimerBase::SharedPtr timer_;
+        void timer_callback();
+
+        // parameters
+        double loop_time = 0.1; // default time step in seconds
+
+};
+
+
+
+#endif // SVSE_MHE_NODE_HPP__   
