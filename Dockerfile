@@ -10,3 +10,4 @@ RUN cd /ros2_ws && \
     . /opt/ros/jazzy/setup.sh && \
     colcon build --symlink-install && \
     rm -rf /ros2_ws/src/svse_mhe/build /ros2_ws/src/svse_mhe/install
+RUN echo "source /ros2_ws/install/local_setup.bash" >> /root/.bashrc
