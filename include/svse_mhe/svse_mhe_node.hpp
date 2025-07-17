@@ -61,6 +61,7 @@ class SVSE_MHE_Node : public rclcpp::Node
         std::string odometry_topic = "odometry";
         std::string pose_topic = "pose";
         int horizon = 15; // mhe horizon 
+        int n_sides_circle = 8; // number of sides for the circle approximation
 
         // fields
         std::shared_ptr<sensor_msgs::msg::Imu> latest_imu_msg;
@@ -70,6 +71,7 @@ class SVSE_MHE_Node : public rclcpp::Node
         double delta_heading;
         bool first_imu_msg_received = false, first = true;
         std::queue<Measurement_XY> acc_queue, vel_queue;
+        ZonoOpt::ZonoPtrD Z_Nm1;
 
         // utilities
         void process_measurements();

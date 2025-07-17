@@ -15,6 +15,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
 {
     // declare parameters
     this->declare_parameter<double>("loop_time", this->loop_time);
+    this->declare_parameter<int>("n_sides_circle", this->n_sides_circle);
     this->declare_parameter<std::string>("imu_topic", this->imu_topic);
     this->declare_parameter<std::string>("odometry_topic", this->odometry_topic);
     this->declare_parameter<std::string>("pose_topic", this->pose_topic);
@@ -32,6 +33,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
 
     // get parameters
     this->get_parameter("loop_time", this->loop_time);
+    this->get_parameter("n_sides_circle", this->n_sides_circle);
     this->get_parameter("imu_topic", this->imu_topic);
     this->get_parameter("odometry_topic", this->odometry_topic);
     this->get_parameter("pose_topic", this->pose_topic);
@@ -49,12 +51,13 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
 
     // logging
     RCLCPP_INFO(this->get_logger(), "Loop time: %f seconds", this->loop_time);
+    RCLCPP_INFO(this->get_logger(), "MHE horizon: %d", this->horizon);
+    RCLCPP_INFO(this->get_logger(), "Number of sides for circle approximation: %d", this->n_sides_circle);
     RCLCPP_INFO(this->get_logger(), "IMU topic: %s", this->imu_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Odometry topic: %s", this->odometry_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Pose topic: %s", this->pose_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Pose init: [%f, %f, %f, %f, %f]", this->state_init.x, this->state_init.y, this->state_init.psi, this->state_init.vx, this->state_init.vy);
     RCLCPP_INFO(this->get_logger(), "Pose init max errors: [%f, %f, %f, %f, %f]", this->state_init.e_x_max, this->state_init.e_y_max, this->state_init.e_psi_max, this->state_init.e_vx_max, this->state_init.e_vy_max);
-    RCLCPP_INFO(this->get_logger(), "MHE horizon: %d", this->horizon);
 
     // create subscribers
     this->imu_sub = this->create_subscription<sensor_msgs::msg::Imu>(
@@ -84,11 +87,24 @@ void SVSE_MHE_Node::timer_callback()
     }
     else if (this->first)
     {
+        // init Z_Nm1
+        Eigen::Vector<double, 2> init_pos;
+        init_pos << this->state_init.x, this->state_init.y;
+        auto Z_xy = ZonoOpt::make_regular_zono_2D<double>(1, this->n_sides_circle, true, init_pos);
+        Eigen::SparseMatrix<double> R_xy(2, 2);
+        R_xy.insert(0, 0) = this->state_init.e_x_max;
+        R_xy.insert(1, 1) = this->state_init.e_y_max;
+        auto Z_xy_scaled = ZonoOpt::affine_map(*Z_xy, R_xy);
 
+        Eigen::Vector<double, 2> init_vel;
+        init_vel << this->state_init.vx, this->state_init.vy;
+        auto Z_xy_dot = ZonoOpt::make_regular_zono_2D<double>(1, this->n_sides_circle, true, init_vel);
+        Eigen::SparseMatrix<double> R_xy_dot(2, 2);
+        R_xy_dot.insert(0, 0) = this->state_init.e_vx_max;
+        R_xy_dot.insert(1, 1) = this->state_init.e_vy_max;
+        auto Z_xy_dot_scaled = ZonoOpt::affine_map(*Z_xy_dot, R_xy_dot);
 
-
-
-
+        this->Z_Nm1 = ZonoOpt::cartesian_product(*Z_xy_scaled, *Z_xy_dot_scaled);
 
         // logging
         this->first = false;

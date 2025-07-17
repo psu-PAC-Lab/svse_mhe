@@ -2,6 +2,7 @@
   ros__parameters:
     loop_time: 0.1
     horizon: 15 # MHE horizon
+    n_sides_circle: 8 # number of sides for the circle approximation
     imu_topic: "/imu_broadcaster/imu"
     odometry_topic: "/rosbot_base_controller/odom"
     pose_topic: "pose"
