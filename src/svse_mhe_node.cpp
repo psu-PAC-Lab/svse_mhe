@@ -101,21 +101,58 @@ void SVSE_MHE_Node::process_measurements()
         psi += 2 * M_PI;
     }
 
+    double s_psi = std::sin(psi);
+    double c_psi = std::cos(psi);
+
     // get linear acceleration
     double ax_b = this->latest_imu_msg->linear_acceleration.x; // body frame
     double ay_b = this->latest_imu_msg->linear_acceleration.y; // body frame
-    double xddot = ax_b * std::cos(psi) + ay_b * std::sin(psi);
-    double yddot = -ax_b * std::sin(psi) + ay_b * std::cos(psi);
+    double xddot = ax_b * c_psi + ay_b * s_psi  ; // transform to x/y frame
+    double yddot = -ax_b * s_psi + ay_b * c_psi;
 
     // get linear velocity
     double vx = this->latest_odometry_msg->twist.twist.linear.x;
     double vy = this->latest_odometry_msg->twist.twist.linear.y;    
-    double xdot = vx * std::cos(psi) + vy * std::sin(psi);
-    double ydot = -vx * std::sin(psi) + vy * std::cos(psi);
+    double xdot = vx * c_psi + vy * s_psi;
+    double ydot = -vx * s_psi + vy * c_psi;
 
-    // push measurements to queues
-    this->acc_queue.push(std::make_pair(xddot, yddot));
-    this->vel_queue.push(std::make_pair(xdot, ydot));
+    // get linear acceleration and velocity covariances (assumed independent)
+    double sigma_ax2 = this->latest_imu_msg->linear_acceleration_covariance[0];
+    double sigma_ay2 = this->latest_imu_msg->linear_acceleration_covariance[4];
+    double sigma_vx2 = this->latest_odometry_msg->twist.covariance[0];
+    double sigma_vy2 = this->latest_odometry_msg->twist.covariance[4];
+
+    // heading covariance
+    double sigma_psi2 = std::pow(this->latest_imu_msg->orientation_covariance[8], 2) + this->heading_init_max_error;
+
+    // transform into x/y frame
+    double sigma_xddot = std::sqrt(
+        std::pow(c_psi, 2) * sigma_ax2 +
+        std::pow(s_psi, 2) * sigma_ay2 +
+        (std::pow(ax_b*s_psi, 2) + std::pow(ay_b*c_psi, 2)) * sigma_psi2
+    );
+
+    double sigma_yddot = std::sqrt(
+        std::pow(s_psi, 2) * sigma_ax2 +
+        std::pow(c_psi, 2) * sigma_ay2 +
+        (std::pow(ax_b*c_psi, 2) + std::pow(ay_b*s_psi, 2)) * sigma_psi2
+    );
+
+    double sigma_xdot = std::sqrt(
+        std::pow(c_psi, 2) * sigma_vx2 +
+        std::pow(s_psi, 2) * sigma_vy2 +
+        (std::pow(vx*s_psi, 2) + std::pow(vy*c_psi, 2)) * sigma_psi2
+    );
+
+    double sigma_ydot = std::sqrt(
+        std::pow(s_psi, 2) * sigma_vx2 +
+        std::pow(c_psi, 2) * sigma_vy2 +
+        (std::pow(vx*c_psi, 2) + std::pow(vy*s_psi, 2)) * sigma_psi2
+    );
+
+    // push measurements and covariances to queues
+    this->acc_queue.push({xddot, yddot, sigma_xddot, sigma_yddot});
+    this->vel_queue.push({xdot, ydot, sigma_xdot, sigma_ydot});
 
     if (this->acc_queue.size() > this->horizon)
     {
@@ -126,4 +163,10 @@ void SVSE_MHE_Node::process_measurements()
     {
         this->vel_queue.pop();
     }
+
+    // logging
+    RCLCPP_INFO(this->get_logger(), "Processed measurements: xddot = %f, yddot = %f, xdot = %f, ydot = %f",
+                xddot, yddot, xdot, ydot);
+    RCLCPP_INFO(this->get_logger(), "Covariances: sigma_xddot = %f, sigma_yddot = %f, sigma_xdot = %f, sigma_ydot = %f",
+                sigma_xddot, sigma_yddot, sigma_xdot, sigma_ydot);
 }

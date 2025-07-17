@@ -19,6 +19,12 @@
 
 using namespace std::chrono_literals;
 
+struct Measurement_XY
+{
+    double m_x, m_y, sigma_x, sigma_y;
+};
+
+
 class SVSE_MHE_Node : public rclcpp::Node 
 {
     public:
@@ -52,7 +58,7 @@ class SVSE_MHE_Node : public rclcpp::Node
         // internal variables
         double delta_heading;
         bool first_imu_msg_received = false;
-        std::queue<std::pair<double, double>> acc_queue, vel_queue;
+        std::queue<Measurement_XY> acc_queue, vel_queue;
 
         // utilities
         void process_measurements();
