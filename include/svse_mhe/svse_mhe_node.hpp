@@ -16,6 +16,7 @@
 #include "rclcpp/rclcpp.hpp"
 #include "sensor_msgs/msg/imu.hpp"
 #include "nav_msgs/msg/odometry.hpp"
+#include "geometry_msgs/msg/pose_stamped.hpp"
 
 using namespace std::chrono_literals;
 
@@ -39,6 +40,9 @@ class SVSE_MHE_Node : public rclcpp::Node
         void imu_callback(const sensor_msgs::msg::Imu::SharedPtr msg);
         void odometry_callback(const nav_msgs::msg::Odometry::SharedPtr msg);
 
+        // publisher
+        rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr pose_pub;
+
         // timer
         rclcpp::TimerBase::SharedPtr timer;
         void timer_callback();
@@ -49,6 +53,7 @@ class SVSE_MHE_Node : public rclcpp::Node
         double heading_init_max_error = 0.175; // maximum error in initial heading in radians (10 degrees)
         std::string imu_topic = "imu";
         std::string odometry_topic = "odometry";
+        std::string pose_topic = "pose";
         int horizon = 15; // mhe horizon 
 
         // fields
@@ -57,7 +62,7 @@ class SVSE_MHE_Node : public rclcpp::Node
 
         // internal variables
         double delta_heading;
-        bool first_imu_msg_received = false;
+        bool first_imu_msg_received = false, first = true;
         std::queue<Measurement_XY> acc_queue, vel_queue;
 
         // utilities

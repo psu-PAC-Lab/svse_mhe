@@ -17,6 +17,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<double>("loop_time", this->loop_time);
     this->declare_parameter<std::string>("imu_topic", this->imu_topic);
     this->declare_parameter<std::string>("odometry_topic", this->odometry_topic);
+    this->declare_parameter<std::string>("pose_topic", this->pose_topic);
     this->declare_parameter<double>("heading_init", this->heading_init);
     this->declare_parameter<double>("heading_init_max_error", this->heading_init_max_error); // 10 degrees in radians
     this->declare_parameter<int>("horizon", this->horizon);
@@ -25,6 +26,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->get_parameter("loop_time", this->loop_time);
     this->get_parameter("imu_topic", this->imu_topic);
     this->get_parameter("odometry_topic", this->odometry_topic);
+    this->get_parameter("pose_topic", this->pose_topic);
     this->get_parameter("heading_init", this->heading_init);
     this->get_parameter("heading_init_max_error", this->heading_init_max_error);
     this->get_parameter("horizon", this->horizon);
@@ -33,6 +35,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     RCLCPP_INFO(this->get_logger(), "Loop time: %f seconds", this->loop_time);
     RCLCPP_INFO(this->get_logger(), "IMU topic: %s", this->imu_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Odometry topic: %s", this->odometry_topic.c_str());
+    RCLCPP_INFO(this->get_logger(), "Pose topic: %s", this->pose_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Heading init: %f radians", this->heading_init);
     RCLCPP_INFO(this->get_logger(), "Heading init max error: %f radians", this->heading_init_max_error);
     RCLCPP_INFO(this->get_logger(), "MHE horizon: %d", this->horizon);
@@ -42,6 +45,10 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
         this->imu_topic, 10, std::bind(&SVSE_MHE_Node::imu_callback, this, std::placeholders::_1));
     this->odometry_sub = this->create_subscription<nav_msgs::msg::Odometry>(
         this->odometry_topic, 10, std::bind(&SVSE_MHE_Node::odometry_callback, this, std::placeholders::_1));
+
+    // create publisher
+    this->pose_pub = this->create_publisher<geometry_msgs::msg::PoseStamped>(
+        "pose", 10);
 
     // start timer
     this->timer = this->create_wall_timer(static_cast<std::chrono::duration<double>>(this->loop_time), std::bind(&SVSE_MHE_Node::timer_callback, this));
@@ -59,6 +66,11 @@ void SVSE_MHE_Node::timer_callback()
         RCLCPP_WARN(this->get_logger(), "Waiting for IMU and Odometry data.");
         return;
     }
+    else if (this->first)
+    {
+        this->first = false;
+        RCLCPP_INFO(this->get_logger(), "First messages received, SVSE-MHE running.");
+    }
 
     // process measurements
     this->process_measurements();
@@ -74,18 +86,19 @@ void SVSE_MHE_Node::imu_callback(const sensor_msgs::msg::Imu::SharedPtr msg)
     {
         this->delta_heading = 2 * std::asin(msg->orientation.z) - this->heading_init;
         this->first_imu_msg_received = true;
-        RCLCPP_INFO(this->get_logger(), "First IMU message received, delta_heading = %f", this->delta_heading);
+        RCLCPP_DEBUG(this->get_logger(), "First IMU message received, delta_heading = %f", this->delta_heading);
     }
 
     this->latest_imu_msg = msg;
-    RCLCPP_INFO(this->get_logger(), "Received IMU data.");
+    RCLCPP_DEBUG(this->get_logger(), "Received IMU data.");
 }
 
 void SVSE_MHE_Node::odometry_callback(const nav_msgs::msg::Odometry::SharedPtr msg)
 {
     this->latest_odometry_msg = msg;
-    RCLCPP_INFO(this->get_logger(), "Received Odometry data.");
+    RCLCPP_DEBUG(this->get_logger(), "Received Odometry data.");
 }
+
 
 // utilities
 void SVSE_MHE_Node::process_measurements()
@@ -165,8 +178,8 @@ void SVSE_MHE_Node::process_measurements()
     }
 
     // logging
-    RCLCPP_INFO(this->get_logger(), "Processed measurements: xddot = %f, yddot = %f, xdot = %f, ydot = %f",
-                xddot, yddot, xdot, ydot);
-    RCLCPP_INFO(this->get_logger(), "Covariances: sigma_xddot = %f, sigma_yddot = %f, sigma_xdot = %f, sigma_ydot = %f",
+    RCLCPP_DEBUG(this->get_logger(), "Processed measurements: xddot = %f, yddot = %f, xdot = %f, ydot = %f",
+         xddot, yddot, xdot, ydot);
+    RCLCPP_DEBUG(this->get_logger(), "Covariances: sigma_xddot = %f, sigma_yddot = %f, sigma_xdot = %f, sigma_ydot = %f",
                 sigma_xddot, sigma_yddot, sigma_xdot, sigma_ydot);
 }

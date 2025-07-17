@@ -14,6 +14,7 @@ def generate_launch_description():
             package='svse_mhe',
             executable='svse_mhe',
             name='svse_mhe',
+            namespace='svse_mhe',
             output='screen',
             parameters=[config_file]
         )
