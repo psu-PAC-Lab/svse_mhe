@@ -154,12 +154,12 @@ void SVSE_MHE_Node::process_measurements()
     this->acc_queue.push({xddot, yddot, sigma_xddot, sigma_yddot});
     this->vel_queue.push({xdot, ydot, sigma_xdot, sigma_ydot});
 
-    if (this->acc_queue.size() > this->horizon)
+    if (static_cast<int>(this->acc_queue.size()) > this->horizon)
     {
         this->acc_queue.pop();
     }
 
-    if (this->vel_queue.size() > this->horizon)
+    if (static_cast<int>(this->vel_queue.size()) > this->horizon)
     {
         this->vel_queue.pop();
     }
