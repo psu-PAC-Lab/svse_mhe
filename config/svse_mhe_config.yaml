@@ -3,3 +3,6 @@
     loop_time: 0.1
     imu_topic: "/imu_broadcaster/imu"
     odometry_topic: "/rosbot_base_controller/odom"
+    heading_init: 0.0 # Initial heading in radians
+    heading_init_max_error: 0.175 # Maximum error in initial heading in radians (10 deg)
+    horizon: 15 # MHE horizon

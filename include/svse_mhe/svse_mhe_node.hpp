@@ -9,6 +9,8 @@
 #include <utility>
 #include <map>
 #include <string>
+#include <cmath>
+#include <queue>
 
 #include "ZonoOpt.hpp"
 #include "rclcpp/rclcpp.hpp"
@@ -37,13 +39,25 @@ class SVSE_MHE_Node : public rclcpp::Node
 
         // parameters
         double loop_time = 0.1; // default time step in seconds
+        double heading_init = 0.0; // initial heading in radians
+        double heading_init_max_error = 0.175; // maximum error in initial heading in radians (10 degrees)
         std::string imu_topic = "imu";
         std::string odometry_topic = "odometry";
+        int horizon = 15; // mhe horizon 
 
         // fields
         std::shared_ptr<sensor_msgs::msg::Imu> latest_imu_msg;
         std::shared_ptr<nav_msgs::msg::Odometry> latest_odometry_msg;
 
+        // internal variables
+        double delta_heading;
+        bool first_imu_msg_received = false;
+        std::queue<std::pair<double, double>> acc_queue, vel_queue;
+
+        // utilities
+        void process_measurements();
+
+        
 };
 
 
