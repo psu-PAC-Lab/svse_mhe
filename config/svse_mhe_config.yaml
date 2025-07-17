@@ -1,9 +1,22 @@
 /svse_mhe/svse_mhe:
   ros__parameters:
     loop_time: 0.1
+    horizon: 15 # MHE horizon
     imu_topic: "/imu_broadcaster/imu"
     odometry_topic: "/rosbot_base_controller/odom"
     pose_topic: "pose"
+    state_init:
+      x: 0.0 # m
+      y: 0.0 # m
+      psi: 0.0 # rad
+      vx: 0.0 # m/s
+      vy: 0.0 # m/s
+      e_x_max: 0.1 # max error [m]
+      e_y_max: 0.1 # max error [m]
+      e_psi_max: 0.175 # max error [rad]
+      e_vx_max: 0.001 # max error [m/s]
+      e_vy_max: 0.001 # max error [m/s]
+      
     heading_init: 0.0 # Initial heading in radians
     heading_init_max_error: 0.175 # Maximum error in initial heading in radians (10 deg)
-    horizon: 15 # MHE horizon
+    

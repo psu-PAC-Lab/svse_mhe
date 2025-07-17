@@ -22,7 +22,14 @@ using namespace std::chrono_literals;
 
 struct Measurement_XY
 {
-    double m_x, m_y, sigma_x, sigma_y;
+    double m_x, m_y;
+    double sigma_x, sigma_y;
+};
+
+struct StateInit
+{
+    double x, y, psi, vx, vy; // position and heading
+    double e_x_max, e_y_max, e_psi_max, e_vx_max, e_vy_max; // maximum errors in position and heading
 };
 
 
@@ -49,8 +56,7 @@ class SVSE_MHE_Node : public rclcpp::Node
 
         // parameters
         double loop_time = 0.1; // default time step in seconds
-        double heading_init = 0.0; // initial heading in radians
-        double heading_init_max_error = 0.175; // maximum error in initial heading in radians (10 degrees)
+        StateInit state_init;
         std::string imu_topic = "imu";
         std::string odometry_topic = "odometry";
         std::string pose_topic = "pose";

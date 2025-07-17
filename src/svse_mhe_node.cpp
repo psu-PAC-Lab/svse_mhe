@@ -18,8 +18,16 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<std::string>("imu_topic", this->imu_topic);
     this->declare_parameter<std::string>("odometry_topic", this->odometry_topic);
     this->declare_parameter<std::string>("pose_topic", this->pose_topic);
-    this->declare_parameter<double>("heading_init", this->heading_init);
-    this->declare_parameter<double>("heading_init_max_error", this->heading_init_max_error); // 10 degrees in radians
+    this->declare_parameter<double>("state_init.x", this->state_init.x);
+    this->declare_parameter<double>("state_init.y", this->state_init.y);
+    this->declare_parameter<double>("state_init.psi", this->state_init.psi);
+    this->declare_parameter<double>("state_init.vx", this->state_init.vx);
+    this->declare_parameter<double>("state_init.vy", this->state_init.vy);
+    this->declare_parameter<double>("state_init.e_x_max", this->state_init.e_x_max);
+    this->declare_parameter<double>("state_init.e_y_max", this->state_init.e_y_max);
+    this->declare_parameter<double>("state_init.e_psi_max", this->state_init.e_psi_max);
+    this->declare_parameter<double>("state_init.e_vx_max", this->state_init.e_vx_max);
+    this->declare_parameter<double>("state_init.e_vy_max", this->state_init.e_vy_max);
     this->declare_parameter<int>("horizon", this->horizon);
 
     // get parameters
@@ -27,8 +35,16 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->get_parameter("imu_topic", this->imu_topic);
     this->get_parameter("odometry_topic", this->odometry_topic);
     this->get_parameter("pose_topic", this->pose_topic);
-    this->get_parameter("heading_init", this->heading_init);
-    this->get_parameter("heading_init_max_error", this->heading_init_max_error);
+    this->get_parameter("state_init.x", this->state_init.x);
+    this->get_parameter("state_init.y", this->state_init.y);
+    this->get_parameter("state_init.psi", this->state_init.psi);
+    this->get_parameter("state_init.vx", this->state_init.vx);
+    this->get_parameter("state_init.vy", this->state_init.vy);
+    this->get_parameter("state_init.e_x_max", this->state_init.e_x_max);
+    this->get_parameter("state_init.e_y_max", this->state_init.e_y_max);
+    this->get_parameter("state_init.e_psi_max", this->state_init.e_psi_max);
+    this->get_parameter("state_init.e_vx_max", this->state_init.e_vx_max);
+    this->get_parameter("state_init.e_vy_max", this->state_init.e_vy_max);
     this->get_parameter("horizon", this->horizon);
 
     // logging
@@ -36,8 +52,8 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     RCLCPP_INFO(this->get_logger(), "IMU topic: %s", this->imu_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Odometry topic: %s", this->odometry_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Pose topic: %s", this->pose_topic.c_str());
-    RCLCPP_INFO(this->get_logger(), "Heading init: %f radians", this->heading_init);
-    RCLCPP_INFO(this->get_logger(), "Heading init max error: %f radians", this->heading_init_max_error);
+    RCLCPP_INFO(this->get_logger(), "Pose init: [%f, %f, %f, %f, %f]", this->state_init.x, this->state_init.y, this->state_init.psi, this->state_init.vx, this->state_init.vy);
+    RCLCPP_INFO(this->get_logger(), "Pose init max errors: [%f, %f, %f, %f, %f]", this->state_init.e_x_max, this->state_init.e_y_max, this->state_init.e_psi_max, this->state_init.e_vx_max, this->state_init.e_vy_max);
     RCLCPP_INFO(this->get_logger(), "MHE horizon: %d", this->horizon);
 
     // create subscribers
@@ -68,6 +84,13 @@ void SVSE_MHE_Node::timer_callback()
     }
     else if (this->first)
     {
+
+
+
+
+
+
+        // logging
         this->first = false;
         RCLCPP_INFO(this->get_logger(), "First messages received, SVSE-MHE running.");
     }
@@ -84,7 +107,7 @@ void SVSE_MHE_Node::imu_callback(const sensor_msgs::msg::Imu::SharedPtr msg)
 {
     if (!this->first_imu_msg_received)
     {
-        this->delta_heading = 2 * std::asin(msg->orientation.z) - this->heading_init;
+        this->delta_heading = 2 * std::asin(msg->orientation.z) - this->state_init.psi;
         this->first_imu_msg_received = true;
         RCLCPP_DEBUG(this->get_logger(), "First IMU message received, delta_heading = %f", this->delta_heading);
     }
@@ -136,7 +159,7 @@ void SVSE_MHE_Node::process_measurements()
     double sigma_vy2 = this->latest_odometry_msg->twist.covariance[4];
 
     // heading covariance
-    double sigma_psi2 = std::pow(this->latest_imu_msg->orientation_covariance[8], 2) + this->heading_init_max_error;
+    double sigma_psi2 = std::pow(this->latest_imu_msg->orientation_covariance[8], 2) + this->state_init.e_psi_max;
 
     // transform into x/y frame
     double sigma_xddot = std::sqrt(
