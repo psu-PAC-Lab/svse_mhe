@@ -69,6 +69,10 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->pose_pub = this->create_publisher<geometry_msgs::msg::PoseStamped>(
         "pose", 10);
 
+    // initialize buffers
+    this->acc_buffer.init(this->horizon+1); // buffer size for acceleration measurements
+    this->vel_buffer.init(this->horizon+1); // buffer size for velocity measurements
+
     // start timer
     this->timer = this->create_wall_timer(static_cast<std::chrono::duration<double>>(this->loop_time), std::bind(&SVSE_MHE_Node::timer_callback, this));
 
@@ -139,7 +143,7 @@ void SVSE_MHE_Node::odometry_callback(const nav_msgs::msg::Odometry::SharedPtr m
 }
 
 
-// utilities
+// core functions
 void SVSE_MHE_Node::process_measurements()
 {
     // get heading
@@ -202,23 +206,18 @@ void SVSE_MHE_Node::process_measurements()
         (std::pow(vx*c_psi, 2) + std::pow(vy*s_psi, 2)) * sigma_psi2
     );
 
-    // push measurements and covariances to queues
-    this->acc_queue.push({xddot, yddot, sigma_xddot, sigma_yddot});
-    this->vel_queue.push({xdot, ydot, sigma_xdot, sigma_ydot});
-
-    if (static_cast<int>(this->acc_queue.size()) > this->horizon)
-    {
-        this->acc_queue.pop();
-    }
-
-    if (static_cast<int>(this->vel_queue.size()) > this->horizon)
-    {
-        this->vel_queue.pop();
-    }
+    // push measurements and covariances to buffers
+    this->acc_buffer.push({xddot, yddot, sigma_xddot, sigma_yddot});
+    this->vel_buffer.push({xdot, ydot, sigma_xdot, sigma_ydot});
 
     // logging
     RCLCPP_DEBUG(this->get_logger(), "Processed measurements: xddot = %f, yddot = %f, xdot = %f, ydot = %f",
          xddot, yddot, xdot, ydot);
     RCLCPP_DEBUG(this->get_logger(), "Covariances: sigma_xddot = %f, sigma_yddot = %f, sigma_xdot = %f, sigma_ydot = %f",
                 sigma_xddot, sigma_yddot, sigma_xdot, sigma_ydot);
+}
+
+void SVSE_MHE_Node::svse_mhe()
+{
+    // TO DO 
 }

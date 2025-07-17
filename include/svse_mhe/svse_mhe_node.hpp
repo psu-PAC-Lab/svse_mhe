@@ -10,7 +10,7 @@
 #include <map>
 #include <string>
 #include <cmath>
-#include <queue>
+#include <vector>
 
 #include "ZonoOpt.hpp"
 #include "rclcpp/rclcpp.hpp"
@@ -20,6 +20,7 @@
 
 using namespace std::chrono_literals;
 
+// structs and utility classes
 struct Measurement_XY
 {
     double m_x, m_y;
@@ -32,7 +33,43 @@ struct StateInit
     double e_x_max, e_y_max, e_psi_max, e_vx_max, e_vy_max; // maximum errors in position and heading
 };
 
+class MeasurementBuffer
+{
+public:
+    MeasurementBuffer() = default;
 
+    void init(int size)
+    {
+        this->data.clear();
+        this->data.reserve(size);
+    }
+
+    void push(const Measurement_XY& measurement)
+    {
+        if (this->data.size() >= this->size)
+        {
+            this->data.erase(this->data.begin());
+        }
+        this->data.push_back(measurement);
+    }
+
+    const std::vector<Measurement_XY>& get_data() const
+    {
+        return this->data;
+    }
+
+    int get_size() const
+    {
+        return static_cast<int>(this->data.size());
+    }
+
+private:
+    int size=0;
+    std::vector<Measurement_XY> data;
+};
+
+
+// node
 class SVSE_MHE_Node : public rclcpp::Node 
 {
     public:
@@ -70,11 +107,12 @@ class SVSE_MHE_Node : public rclcpp::Node
         // internal variables
         double delta_heading;
         bool first_imu_msg_received = false, first = true;
-        std::queue<Measurement_XY> acc_queue, vel_queue;
-        ZonoOpt::ZonoPtrD Z_Nm1;
+        MeasurementBuffer acc_buffer, vel_buffer;
+        ZonoOpt::ZonoPtrD Z_Nm1, Z_0;
 
-        // utilities
+        // core functions
         void process_measurements();
+        void svse_mhe();
 
         
 };
