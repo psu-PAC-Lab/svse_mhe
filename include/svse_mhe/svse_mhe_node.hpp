@@ -108,7 +108,8 @@ class SVSE_MHE_Node : public rclcpp::Node
         double delta_heading;
         bool first_imu_msg_received = false, first = true;
         MeasurementBuffer acc_buffer, vel_buffer;
-        ZonoOpt::ZonoPtrD Z_Nm1, Z_0;
+        ZonoOpt::ZonoPtrD Z_mN, Z_0;
+        Eigen::SparseMatrix<double> A, B, Qinv, Rinv, Pinv_mN;
 
         // core functions
         void process_measurements();

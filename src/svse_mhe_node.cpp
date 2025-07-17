@@ -15,6 +15,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
 {
     // declare parameters
     this->declare_parameter<double>("loop_time", this->loop_time);
+    this->declare_parameter<int>("horizon", this->horizon);
     this->declare_parameter<int>("n_sides_circle", this->n_sides_circle);
     this->declare_parameter<std::string>("imu_topic", this->imu_topic);
     this->declare_parameter<std::string>("odometry_topic", this->odometry_topic);
@@ -29,10 +30,13 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<double>("state_init.e_psi_max", this->state_init.e_psi_max);
     this->declare_parameter<double>("state_init.e_vx_max", this->state_init.e_vx_max);
     this->declare_parameter<double>("state_init.e_vy_max", this->state_init.e_vy_max);
-    this->declare_parameter<int>("horizon", this->horizon);
+    this->declare_parameter<std::vector<double>>("mhe_cost_fcn.Qinv_diag", {1.0, 1.0, 1.0, 1.0});
+    this->declare_parameter<std::vector<double>>("mhe_cost_fcn.Rinv_diag", {1.0, 1.0});
+    this->declare_parameter<std::vector<double>>("mhe_cost_fcn.Pinv_mN_diag", {1.0, 1.0, 1.0, 1.0});    
 
     // get parameters
     this->get_parameter("loop_time", this->loop_time);
+    this->get_parameter("horizon", this->horizon);
     this->get_parameter("n_sides_circle", this->n_sides_circle);
     this->get_parameter("imu_topic", this->imu_topic);
     this->get_parameter("odometry_topic", this->odometry_topic);
@@ -47,7 +51,11 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->get_parameter("state_init.e_psi_max", this->state_init.e_psi_max);
     this->get_parameter("state_init.e_vx_max", this->state_init.e_vx_max);
     this->get_parameter("state_init.e_vy_max", this->state_init.e_vy_max);
-    this->get_parameter("horizon", this->horizon);
+
+    std::vector<double> Qinv_diag, Rinv_diag, Pinv_mN_diag;
+    this->get_parameter("mhe_cost_fcn.Qinv_diag", Qinv_diag);
+    this->get_parameter("mhe_cost_fcn.Rinv_diag", Rinv_diag);
+    this->get_parameter("mhe_cost_fcn.Pinv_mN_diag", Pinv_mN_diag);
 
     // logging
     RCLCPP_INFO(this->get_logger(), "Loop time: %f seconds", this->loop_time);
@@ -58,7 +66,6 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     RCLCPP_INFO(this->get_logger(), "Pose topic: %s", this->pose_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Pose init: [%f, %f, %f, %f, %f]", this->state_init.x, this->state_init.y, this->state_init.psi, this->state_init.vx, this->state_init.vy);
     RCLCPP_INFO(this->get_logger(), "Pose init max errors: [%f, %f, %f, %f, %f]", this->state_init.e_x_max, this->state_init.e_y_max, this->state_init.e_psi_max, this->state_init.e_vx_max, this->state_init.e_vy_max);
-
     // create subscribers
     this->imu_sub = this->create_subscription<sensor_msgs::msg::Imu>(
         this->imu_topic, 10, std::bind(&SVSE_MHE_Node::imu_callback, this, std::placeholders::_1));
@@ -72,6 +79,59 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     // initialize buffers
     this->acc_buffer.init(this->horizon+1); // buffer size for acceleration measurements
     this->vel_buffer.init(this->horizon+1); // buffer size for velocity measurements
+
+    // build dynamics matrices
+    std::vector<Eigen::Triplet<double>> triplets;
+    
+    this->A.resize(4, 4);
+    triplets.emplace_back(0, 0, 1);
+    triplets.emplace_back(0, 2, this->loop_time);
+    triplets.emplace_back(1, 1, 1);
+    triplets.emplace_back(1, 3, this->loop_time);
+    triplets.emplace_back(2, 2, 1);
+    triplets.emplace_back(3, 3, 1);
+    this->A.setFromTriplets(triplets.begin(), triplets.end());
+    triplets.clear();
+
+    this->B.resize(4, 2);
+    triplets.emplace_back(0, 0, 0.5 * std::pow(this->loop_time, 2));
+    triplets.emplace_back(1, 1, 0.5 * std::pow(this->loop_time, 2));
+    triplets.emplace_back(2, 0, this->loop_time);
+    triplets.emplace_back(3, 1, this->loop_time);
+    this->B.setFromTriplets(triplets.begin(), triplets.end());
+    triplets.clear();
+
+    // build cost function matrices
+    this->Qinv.resize(4, 4);
+    for (int i = 0; i < 4; ++i)
+    {
+        triplets.emplace_back(i, i, Qinv_diag[i]);
+    }
+    this->Qinv.setFromTriplets(triplets.begin(), triplets.end());
+    triplets.clear();
+
+    this->Rinv.resize(2, 2);
+    for (int i = 0; i < 2; ++i)
+    {
+        triplets.emplace_back(i, i, Rinv_diag[i]);
+    }   
+    this->Rinv.setFromTriplets(triplets.begin(), triplets.end());
+    triplets.clear();
+
+    this->Pinv_mN.resize(4, 4);
+    for (int i = 0; i < 4; ++i)
+    {
+        triplets.emplace_back(i, i, Pinv_mN_diag[i]);
+    }
+    this->Pinv_mN.setFromTriplets(triplets.begin(), triplets.end());
+    triplets.clear();
+
+    // logging
+    RCLCPP_INFO_STREAM(this->get_logger(), "Dynamics matrix A:\n" << this->A.toDense());
+    RCLCPP_INFO_STREAM(this->get_logger(), "Dynamics matrix B:\n" << this->B.toDense());
+    RCLCPP_INFO_STREAM(this->get_logger(), "Cost function matrix Qinv:\n" << this->Qinv.toDense());
+    RCLCPP_INFO_STREAM(this->get_logger(), "Cost function matrix Rinv:\n" << this->Rinv.toDense());
+    RCLCPP_INFO_STREAM(this->get_logger(), "Cost function matrix Pinv_mN:\n" << this->Pinv_mN.toDense());
 
     // start timer
     this->timer = this->create_wall_timer(static_cast<std::chrono::duration<double>>(this->loop_time), std::bind(&SVSE_MHE_Node::timer_callback, this));
@@ -91,7 +151,7 @@ void SVSE_MHE_Node::timer_callback()
     }
     else if (this->first)
     {
-        // init Z_Nm1
+        // init Z_mN
         Eigen::Vector<double, 2> init_pos;
         init_pos << this->state_init.x, this->state_init.y;
         auto Z_xy = ZonoOpt::make_regular_zono_2D<double>(1, this->n_sides_circle, true, init_pos);
@@ -108,7 +168,7 @@ void SVSE_MHE_Node::timer_callback()
         R_xy_dot.insert(1, 1) = this->state_init.e_vy_max;
         auto Z_xy_dot_scaled = ZonoOpt::affine_map(*Z_xy_dot, R_xy_dot);
 
-        this->Z_Nm1 = ZonoOpt::cartesian_product(*Z_xy_scaled, *Z_xy_dot_scaled);
+        this->Z_mN = ZonoOpt::cartesian_product(*Z_xy_scaled, *Z_xy_dot_scaled);
 
         // logging
         this->first = false;
