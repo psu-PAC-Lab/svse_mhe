@@ -17,7 +17,7 @@
 #include "rclcpp/rclcpp.hpp"
 #include "sensor_msgs/msg/imu.hpp"
 #include "nav_msgs/msg/odometry.hpp"
-#include "geometry_msgs/msg/pose_stamped.hpp"
+#include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 
 using namespace std::chrono_literals;
 
@@ -30,8 +30,7 @@ struct Measurement_XY
 
 struct StateInit
 {
-    double x, y, psi, vx, vy; // position and heading
-    double e_x_max, e_y_max, e_psi_max, e_vx_max, e_vy_max; // maximum errors in position and heading
+    double psi, e_psi_max;
 };
 
 class MeasurementBuffer
@@ -80,13 +79,12 @@ class SVSE_MHE_Node : public rclcpp::Node
         // subscribers
         rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_sub;
         rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odometry_sub;
+        rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr pose_sub;
 
         // subscriber callbacks
         void imu_callback(const sensor_msgs::msg::Imu::SharedPtr msg);
         void odometry_callback(const nav_msgs::msg::Odometry::SharedPtr msg);
-
-        // publisher
-        rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr pose_pub;
+        void pose_callback(const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
 
         // timer
         rclcpp::TimerBase::SharedPtr timer;
@@ -104,11 +102,12 @@ class SVSE_MHE_Node : public rclcpp::Node
         // fields
         std::shared_ptr<sensor_msgs::msg::Imu> latest_imu_msg;
         std::shared_ptr<nav_msgs::msg::Odometry> latest_odometry_msg;
+        std::shared_ptr<geometry_msgs::msg::PoseWithCovarianceStamped> latest_pose_msg;
 
         // internal variables
         double delta_heading;
         bool first_imu_msg_received = false, first = true;
-        MeasurementBuffer acc_buffer, vel_buffer;
+        MeasurementBuffer acc_buffer, vel_buffer, pos_buffer;
         ZonoOpt::ZonoPtrD Z_mN, Z_0;
         std::unique_ptr<ZonoOpt::Zono<double>> S;
         Eigen::SparseMatrix<double> A, B, Pinv_mN;

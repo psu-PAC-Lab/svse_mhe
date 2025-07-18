@@ -21,16 +21,8 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<std::string>("odometry_topic", this->odometry_topic);
     this->declare_parameter<std::string>("pose_topic", this->pose_topic);
     this->declare_parameter<std::vector<double>>("Pinv_mN_diag", {1.0, 1.0, 1.0, 1.0});    
-    this->declare_parameter<double>("state_init.x", this->state_init.x);
-    this->declare_parameter<double>("state_init.y", this->state_init.y);
     this->declare_parameter<double>("state_init.psi", this->state_init.psi);
-    this->declare_parameter<double>("state_init.vx", this->state_init.vx);
-    this->declare_parameter<double>("state_init.vy", this->state_init.vy);
-    this->declare_parameter<double>("state_init.e_x_max", this->state_init.e_x_max);
-    this->declare_parameter<double>("state_init.e_y_max", this->state_init.e_y_max);
     this->declare_parameter<double>("state_init.e_psi_max", this->state_init.e_psi_max);
-    this->declare_parameter<double>("state_init.e_vx_max", this->state_init.e_vx_max);
-    this->declare_parameter<double>("state_init.e_vy_max", this->state_init.e_vy_max);
     this->declare_parameter<double>("state_limits.x.min", 0.0);
     this->declare_parameter<double>("state_limits.x.max", 0.0);
     this->declare_parameter<double>("state_limits.y.min", 0.0);
@@ -45,16 +37,8 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->get_parameter("imu_topic", this->imu_topic);
     this->get_parameter("odometry_topic", this->odometry_topic);
     this->get_parameter("pose_topic", this->pose_topic);
-    this->get_parameter("state_init.x", this->state_init.x);
-    this->get_parameter("state_init.y", this->state_init.y);
     this->get_parameter("state_init.psi", this->state_init.psi);
-    this->get_parameter("state_init.vx", this->state_init.vx);
-    this->get_parameter("state_init.vy", this->state_init.vy);
-    this->get_parameter("state_init.e_x_max", this->state_init.e_x_max);
-    this->get_parameter("state_init.e_y_max", this->state_init.e_y_max);
     this->get_parameter("state_init.e_psi_max", this->state_init.e_psi_max);
-    this->get_parameter("state_init.e_vx_max", this->state_init.e_vx_max);
-    this->get_parameter("state_init.e_vy_max", this->state_init.e_vy_max);
 
     std::vector<double> Pinv_mN_diag;
     this->get_parameter("Pinv_mN_diag", Pinv_mN_diag);
@@ -74,17 +58,16 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     RCLCPP_INFO(this->get_logger(), "IMU topic: %s", this->imu_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Odometry topic: %s", this->odometry_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Pose topic: %s", this->pose_topic.c_str());
-    RCLCPP_INFO(this->get_logger(), "Pose init: [%f, %f, %f, %f, %f]", this->state_init.x, this->state_init.y, this->state_init.psi, this->state_init.vx, this->state_init.vy);
-    RCLCPP_INFO(this->get_logger(), "Pose init max errors: [%f, %f, %f, %f, %f]", this->state_init.e_x_max, this->state_init.e_y_max, this->state_init.e_psi_max, this->state_init.e_vx_max, this->state_init.e_vy_max);
+    RCLCPP_INFO(this->get_logger(), "Heading init: %f", this->state_init.psi);
+    RCLCPP_INFO(this->get_logger(), "Heading init max error: %f", this->state_init.e_psi_max);
     
     // create subscribers
     this->imu_sub = this->create_subscription<sensor_msgs::msg::Imu>(
         this->imu_topic, 10, std::bind(&SVSE_MHE_Node::imu_callback, this, std::placeholders::_1));
     this->odometry_sub = this->create_subscription<nav_msgs::msg::Odometry>(
         this->odometry_topic, 10, std::bind(&SVSE_MHE_Node::odometry_callback, this, std::placeholders::_1));
-
-    // create publisher
-    this->pose_pub = this->create_publisher<geometry_msgs::msg::PoseStamped>(this->pose_topic, 10);
+    this->pose_sub = this->create_subscription<geometry_msgs::msg::PoseWithCovarianceStamped>(
+        this->pose_topic, 10, std::bind(&SVSE_MHE_Node::pose_callback, this, std::placeholders::_1));
 
     // initialize buffers
     this->acc_buffer.init(this->horizon+1); // buffer size for acceleration measurements
@@ -152,7 +135,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
 void SVSE_MHE_Node::timer_callback()
 {
     // wait for messages
-    if (!this->latest_imu_msg || !this->latest_odometry_msg)
+    if (!this->latest_imu_msg || !this->latest_odometry_msg || !this->latest_pose_msg)
     {
         RCLCPP_WARN(this->get_logger(), "Waiting for IMU and Odometry data.");
         return;
@@ -161,26 +144,28 @@ void SVSE_MHE_Node::timer_callback()
     {
         // init Z_mN
         Eigen::Vector<double, 2> init_pos;
-        init_pos << this->state_init.x, this->state_init.y;
+        init_pos << this->latest_pose_msg->pose.pose.position.x, this->latest_pose_msg->pose.pose.position.y;
         auto Z_xy = ZonoOpt::make_regular_zono_2D<double>(1, this->n_sides_circle, true, init_pos);
         Eigen::SparseMatrix<double> R_xy(2, 2);
-        R_xy.insert(0, 0) = this->state_init.e_x_max;
-        R_xy.insert(1, 1) = this->state_init.e_y_max;
+        R_xy.insert(0, 0) = 2*this->latest_pose_msg->pose.covariance[0]; // x covariance
+        R_xy.insert(1, 1) = 2*this->latest_pose_msg->pose.covariance[7]; // y covariance
+        R_xy.makeCompressed();
         auto Z_xy_scaled = ZonoOpt::affine_map(*Z_xy, R_xy);
 
         Eigen::Vector<double, 2> init_vel;
-        init_vel << this->state_init.vx, this->state_init.vy;
+        init_vel << this->latest_odometry_msg->twist.twist.linear.x, this->latest_odometry_msg->twist.twist.linear.y;
         auto Z_xy_dot = ZonoOpt::make_regular_zono_2D<double>(1, this->n_sides_circle, true, init_vel);
         Eigen::SparseMatrix<double> R_xy_dot(2, 2);
-        R_xy_dot.insert(0, 0) = this->state_init.e_vx_max;
-        R_xy_dot.insert(1, 1) = this->state_init.e_vy_max;
+        R_xy_dot.insert(0, 0) = 2*this->latest_odometry_msg->twist.covariance[0]; // vx covariance
+        R_xy_dot.insert(1, 1) = 2*this->latest_odometry_msg->twist.covariance[7]; // vy covariance
         auto Z_xy_dot_scaled = ZonoOpt::affine_map(*Z_xy_dot, R_xy_dot);
 
-        this->Z_mN = ZonoOpt::cartesian_product(*Z_xy_scaled, *Z_xy_dot_scaled);
+        this->Z_mN = ZonoOpt::cartesian_product<double>(*Z_xy_scaled, *Z_xy_dot_scaled);
 
         // logging
+        RCLCPP_INFO_STREAM(this->get_logger(), "First messages received, Z_mN = \n" << *this->Z_mN);
+
         this->first = false;
-        RCLCPP_INFO(this->get_logger(), "First messages received, SVSE-MHE running.");
     }
 
     // process measurements
@@ -210,6 +195,11 @@ void SVSE_MHE_Node::odometry_callback(const nav_msgs::msg::Odometry::SharedPtr m
     RCLCPP_DEBUG(this->get_logger(), "Received Odometry data.");
 }
 
+void SVSE_MHE_Node::pose_callback(const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg)
+{
+    this->latest_pose_msg = msg;
+    RCLCPP_DEBUG(this->get_logger(), "Received Pose data.");
+}
 
 // core functions
 void SVSE_MHE_Node::process_measurements()
@@ -244,7 +234,7 @@ void SVSE_MHE_Node::process_measurements()
     double sigma_ax2 = this->latest_imu_msg->linear_acceleration_covariance[0];
     double sigma_ay2 = this->latest_imu_msg->linear_acceleration_covariance[4];
     double sigma_vx2 = this->latest_odometry_msg->twist.covariance[0];
-    double sigma_vy2 = this->latest_odometry_msg->twist.covariance[4];
+    double sigma_vy2 = this->latest_odometry_msg->twist.covariance[7];
 
     // heading covariance
     double sigma_psi2 = std::pow(this->latest_imu_msg->orientation_covariance[8], 2) + this->state_init.e_psi_max;
@@ -277,6 +267,12 @@ void SVSE_MHE_Node::process_measurements()
     // push measurements and covariances to buffers
     this->acc_buffer.push({xddot, yddot, sigma_xddot, sigma_yddot});
     this->vel_buffer.push({xdot, ydot, sigma_xdot, sigma_ydot});
+    this->pos_buffer.push({
+        this->latest_pose_msg->pose.pose.position.x,
+        this->latest_pose_msg->pose.pose.position.y,
+        std::sqrt(this->latest_pose_msg->pose.covariance[0]),
+        std::sqrt(this->latest_pose_msg->pose.covariance[7])
+    });
 
     // logging
     RCLCPP_DEBUG(this->get_logger(), "Processed measurements: xddot = %f, yddot = %f, xdot = %f, ydot = %f",
@@ -314,6 +310,15 @@ void SVSE_MHE_Node::svse_mhe()
     for (int i=0; i<nx; ++i)
         q_vec.push_back(0);
 
+    // normalized circle
+    auto Z_circle = ZonoOpt::make_regular_zono_2D<double>(1, this->n_sides_circle, true);
+    
+    // init changing matrices
+    Eigen::SparseMatrix<double> R_sc (2, 2);
+    Eigen::SparseMatrix<double> Qinv (4, 4);
+    Eigen::SparseMatrix<double> Rinv (2, 2);
+    Eigen::SparseMatrix<double> Qu (2, 2);
+
     // loop through time steps to build up conzono and cost
     for (int k=-N; k<0; ++k)
     {
@@ -328,13 +333,31 @@ void SVSE_MHE_Node::svse_mhe()
         const Eigen::SparseMatrix<double> mB = -this->B;
         auto mBu = ZonoOpt::affine_map(u, mB);
 
+        // process noise bounds and covariance
+        R_sc.insert(0, 0) = 2*acc.sigma_x;
+        R_sc.insert(1, 1) = 2*acc.sigma_y;
+        R_sc.makeCompressed();
+        const auto Wu = ZonoOpt::affine_map<double>(*Z_circle, R_sc);
+        const auto W = ZonoOpt::affine_map<double>(*Wu, this->B);
+
+        Qu.insert(0, 0) = std::pow(acc.sigma_x, 2);
+        Qu.insert(1, 1) = std::pow(acc.sigma_y, 2);
+
+
+        // get velocity
+        const auto vel = this->vel_buffer.get_data().at(k + N + 1);
+
+        // measurement noise bounds
+        R_sc.insert(0, 0) = 2*vel.sigma_x;
+        R_sc.insert(1, 1) = 2*vel.sigma_y;
+        R_sc.makeCompressed();
+
         // feasible set of states from S and measurement
 
 
 
 
-        // get velocity
-        const auto vel = this->vel_buffer.get_data().at(k + N + 1);
+        
 
        
     }

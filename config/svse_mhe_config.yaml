@@ -6,18 +6,11 @@
     imu_topic: "/imu_broadcaster/imu"
     odometry_topic: "/rosbot_base_controller/odom"
     pose_topic: "pose"
+    pose_estimate_topic: "pose_estimate"
     Pinv_mN_diag: [0., 0., 0., 0.]
     state_init:
-      x: 1.0 # m
-      y: 1.0 # m
       psi: 0.0 # rad
-      vx: 0.0 # m/s
-      vy: 0.0 # m/s
-      e_x_max: 0.1 # max error [m]
-      e_y_max: 0.1 # max error [m]
       e_psi_max: 0.175 # max error [rad]
-      e_vx_max: 0.001 # max error [m/s]
-      e_vy_max: 0.001 # max error [m/s]
     state_limits:
       x:
         min: 0.0 # m
