@@ -115,7 +115,7 @@ class SVSE_MHE_Node : public rclcpp::Node
 
         // core functions
         void process_measurements();
-        void svse_mhe();
+        void svse_mhe(const std::chrono::time_point<std::chrono::high_resolution_clock>& start_time);
 
         // utilities
         template <typename T>

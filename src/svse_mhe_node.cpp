@@ -144,7 +144,7 @@ void SVSE_MHE_Node::timer_callback()
     // wait for messages
     if (!this->latest_imu_msg || !this->latest_odometry_msg || !this->latest_pose_msg)
     {
-        RCLCPP_WARN(this->get_logger(), "Waiting for IMU and Odometry data.");
+        RCLCPP_WARN(this->get_logger(), "Waiting for IMU, odometry, and position data.");
         return;
     }
     else if (this->first)
@@ -475,7 +475,7 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
     // solve
     ZonoOpt::ADMM_solution<double> sol;
     ZonoOpt::ADMM_settings<double> settings; // default for now except for max time
-    settings.t_max = this->loop_time - static_cast<double>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::high_resolution_clock::now() - start_time)*1e-9);
+    settings.t_max = this->loop_time - std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::high_resolution_clock::now() - start_time).count()*1e-6;
     if (settings.t_max < 0)
     {
         RCLCPP_ERROR(this->get_logger(), "No time to run MHE, returning.");
