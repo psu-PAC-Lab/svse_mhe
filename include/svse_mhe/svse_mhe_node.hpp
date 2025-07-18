@@ -11,6 +11,7 @@
 #include <string>
 #include <cmath>
 #include <vector>
+#include <numeric>
 
 #include "ZonoOpt.hpp"
 #include "rclcpp/rclcpp.hpp"
@@ -109,6 +110,7 @@ class SVSE_MHE_Node : public rclcpp::Node
         bool first_imu_msg_received = false, first = true;
         MeasurementBuffer acc_buffer, vel_buffer;
         ZonoOpt::ZonoPtrD Z_mN, Z_0;
+        std::unique_ptr<ZonoOpt::Zono<double>> S;
         Eigen::SparseMatrix<double> A, B, Pinv_mN;
 
         // core functions

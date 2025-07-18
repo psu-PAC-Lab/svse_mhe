@@ -20,6 +20,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<std::string>("imu_topic", this->imu_topic);
     this->declare_parameter<std::string>("odometry_topic", this->odometry_topic);
     this->declare_parameter<std::string>("pose_topic", this->pose_topic);
+    this->declare_parameter<std::vector<double>>("Pinv_mN_diag", {1.0, 1.0, 1.0, 1.0});    
     this->declare_parameter<double>("state_init.x", this->state_init.x);
     this->declare_parameter<double>("state_init.y", this->state_init.y);
     this->declare_parameter<double>("state_init.psi", this->state_init.psi);
@@ -30,7 +31,12 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<double>("state_init.e_psi_max", this->state_init.e_psi_max);
     this->declare_parameter<double>("state_init.e_vx_max", this->state_init.e_vx_max);
     this->declare_parameter<double>("state_init.e_vy_max", this->state_init.e_vy_max);
-    this->declare_parameter<std::vector<double>>("Pinv_mN_diag", {1.0, 1.0, 1.0, 1.0});    
+    this->declare_parameter<double>("state_limits.x.min", 0.0);
+    this->declare_parameter<double>("state_limits.x.max", 0.0);
+    this->declare_parameter<double>("state_limits.y.min", 0.0);
+    this->declare_parameter<double>("state_limits.y.max", 0.0);
+    this->declare_parameter<double>("state_limits.v.min", 0.0);
+    this->declare_parameter<double>("state_limits.v.max", 0.0);
 
     // get parameters
     this->get_parameter("loop_time", this->loop_time);
@@ -53,6 +59,14 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     std::vector<double> Pinv_mN_diag;
     this->get_parameter("Pinv_mN_diag", Pinv_mN_diag);
 
+    double x_min, x_max, y_min, y_max, v_min, v_max;
+    this->get_parameter("state_limits.x.min", x_min);
+    this->get_parameter("state_limits.x.max", x_max);
+    this->get_parameter("state_limits.y.min", y_min);
+    this->get_parameter("state_limits.y.max", y_max);
+    this->get_parameter("state_limits.v.min", v_min);
+    this->get_parameter("state_limits.v.max", v_max);
+
     // logging
     RCLCPP_INFO(this->get_logger(), "Loop time: %f seconds", this->loop_time);
     RCLCPP_INFO(this->get_logger(), "MHE horizon: %d", this->horizon);
@@ -62,6 +76,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     RCLCPP_INFO(this->get_logger(), "Pose topic: %s", this->pose_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Pose init: [%f, %f, %f, %f, %f]", this->state_init.x, this->state_init.y, this->state_init.psi, this->state_init.vx, this->state_init.vy);
     RCLCPP_INFO(this->get_logger(), "Pose init max errors: [%f, %f, %f, %f, %f]", this->state_init.e_x_max, this->state_init.e_y_max, this->state_init.e_psi_max, this->state_init.e_vx_max, this->state_init.e_vy_max);
+    
     // create subscribers
     this->imu_sub = this->create_subscription<sensor_msgs::msg::Imu>(
         this->imu_topic, 10, std::bind(&SVSE_MHE_Node::imu_callback, this, std::placeholders::_1));
@@ -69,8 +84,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
         this->odometry_topic, 10, std::bind(&SVSE_MHE_Node::odometry_callback, this, std::placeholders::_1));
 
     // create publisher
-    this->pose_pub = this->create_publisher<geometry_msgs::msg::PoseStamped>(
-        "pose", 10);
+    this->pose_pub = this->create_publisher<geometry_msgs::msg::PoseStamped>(this->pose_topic, 10);
 
     // initialize buffers
     this->acc_buffer.init(this->horizon+1); // buffer size for acceleration measurements
@@ -110,6 +124,22 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     RCLCPP_INFO_STREAM(this->get_logger(), "Dynamics matrix A:\n" << this->A.toDense());
     RCLCPP_INFO_STREAM(this->get_logger(), "Dynamics matrix B:\n" << this->B.toDense());
     RCLCPP_INFO_STREAM(this->get_logger(), "Prior covariance matrix Pinv_mN:\n" << this->Pinv_mN.toDense());
+
+    // build feasible set S
+    const double v_tot_max = std::max(std::abs(v_min), std::abs(v_max));
+    std::vector<double> x_min_vec = {x_min, y_min, -v_tot_max, -v_tot_max};
+    std::vector<double> x_max_vec = {x_max, y_max, v_tot_max, v_tot_max};
+    Eigen::VectorXd x_min_eigen(4);
+    Eigen::VectorXd x_max_eigen(4);
+    for (size_t i = 0; i < 4; ++i)
+    {
+        x_min_eigen(i) = x_min_vec[i];
+        x_max_eigen(i) = x_max_vec[i];
+    }
+    this->S = ZonoOpt::interval_2_zono<double>(x_min_eigen, x_max_eigen);
+
+    // log
+    RCLCPP_INFO_STREAM(this->get_logger(), "Feasible set S: \n" << *this->S);
 
     // start timer
     this->timer = this->create_wall_timer(static_cast<std::chrono::duration<double>>(this->loop_time), std::bind(&SVSE_MHE_Node::timer_callback, this));
@@ -257,5 +287,56 @@ void SVSE_MHE_Node::process_measurements()
 
 void SVSE_MHE_Node::svse_mhe()
 {
-    // TO DO 
+    // build SVSE / MHE, implementation follows from mhe_example.py in ZonoOpt
+
+    // dimensions
+    const int nx = 4; // state dimension
+
+    // number of time steps
+    const int N = this->acc_buffer.get_size() - 1; // number of measurements minus one for the initial state
+
+    // init indexing
+    std::vector<std::vector<int>> idx_x, idx_w;
+    int idx = 0;
+
+    // init conzono
+    ZonoOpt::ZonoPtrD Z;
+    *Z = *this->Z_mN;
+
+    // indexing
+    idx_x.emplace_back(std::vector<int>(nx));
+    std::iota(idx_x.back().begin(), idx_x.back().end(), idx);
+    idx += nx;
+
+    // init cost
+    std::vector<Eigen::Triplet<double>> P_triplets;
+    std::vector<double> q_vec;
+    for (int i=0; i<nx; ++i)
+        q_vec.push_back(0);
+
+    // loop through time steps to build up conzono and cost
+    for (int k=-N; k<0; ++k)
+    {
+        // get acceleration
+        const auto acc = this->acc_buffer.get_data().at(k + N);
+
+        // control input
+        Eigen::VectorXd u_vec(2);
+        u_vec(0) = acc.m_x;
+        u_vec(1) = acc.m_y;
+        const ZonoOpt::Point u(u_vec);
+        const Eigen::SparseMatrix<double> mB = -this->B;
+        auto mBu = ZonoOpt::affine_map(u, mB);
+
+        // feasible set of states from S and measurement
+
+
+
+
+        // get velocity
+        const auto vel = this->vel_buffer.get_data().at(k + N + 1);
+
+       
+    }
+
 }

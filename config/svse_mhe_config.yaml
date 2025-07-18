@@ -6,9 +6,10 @@
     imu_topic: "/imu_broadcaster/imu"
     odometry_topic: "/rosbot_base_controller/odom"
     pose_topic: "pose"
+    Pinv_mN_diag: [0., 0., 0., 0.]
     state_init:
-      x: 0.0 # m
-      y: 0.0 # m
+      x: 1.0 # m
+      y: 1.0 # m
       psi: 0.0 # rad
       vx: 0.0 # m/s
       vy: 0.0 # m/s
@@ -17,5 +18,15 @@
       e_psi_max: 0.175 # max error [rad]
       e_vx_max: 0.001 # max error [m/s]
       e_vy_max: 0.001 # max error [m/s]
-    Pinv_mN_diag: [0., 0., 0., 0.]
+    state_limits:
+      x:
+        min: 0.0 # m
+        max: 5.9 # m
+      y: 
+        min: 0.0 # m
+        max: 10.1 # m
+      v: 
+        min: -1.0 # m/s
+        max: 1.0 # m/s
+    
     
