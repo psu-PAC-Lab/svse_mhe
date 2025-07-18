@@ -454,6 +454,12 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
 
         Z = ZonoOpt::intersection(*Z, *mBu, AImI);
 
+        // update Z_mN
+        if (k == -N)
+        {
+            *this->Z_mN = *Z;
+        }
+
         // cost
         get_triplets_offset<double>(Qinv, P_triplets, idx, idx);
         get_triplets_offset<double>(Rinv, P_triplets, idx+nx, idx+nx);
