@@ -106,15 +106,37 @@ class SVSE_MHE_Node : public rclcpp::Node
 
         // internal variables
         double delta_heading;
-        bool first_imu_msg_received = false, first = true;
+        bool first_imu_msg_received = false, first = true, infeasible=false;
         MeasurementBuffer acc_buffer, vel_buffer, pos_buffer;
         ZonoOpt::ZonoPtrD Z_mN, Z_0;
         std::unique_ptr<ZonoOpt::Zono<double>> S;
-        Eigen::SparseMatrix<double> A, B, Pinv_mN;
+        Eigen::SparseMatrix<double> A, B, BTBinv, Pinv_mN;
+        Eigen::VectorXd xhat;
 
         // core functions
         void process_measurements();
         void svse_mhe();
+
+        // utilities
+        template <typename T>
+        static void get_triplets_offset(const Eigen::SparseMatrix<T> &mat, std::vector<Eigen::Triplet<T>> &triplets, 
+                    int i_offset, int j_offset)
+        {
+            // check validity
+            if (i_offset < 0 || j_offset < 0)
+            {
+                throw std::invalid_argument("get_triplets_offset: offsets must be non-negative.");
+            }
+
+            // get triplets
+            for (int k=0; k<mat.outerSize(); ++k)
+            {
+                for (typename Eigen::SparseMatrix<T>::InnerIterator it(mat, k); it; ++it)
+                {
+                    triplets.push_back(Eigen::Triplet<T>(it.row() + i_offset, it.col() + j_offset, it.value()));
+                }
+            }
+        }
 
         
 };

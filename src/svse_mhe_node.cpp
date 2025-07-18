@@ -94,6 +94,10 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->B.setFromTriplets(triplets.begin(), triplets.end());
     triplets.clear();
 
+    Eigen::MatrixXd BTB_dense = Eigen::MatrixXd(B.transpose()*B);
+    Eigen::MatrixXd BTB_inv = BTB_dense.inverse();
+    this->BTBinv = BTB_inv.sparseView();
+
     // build cost function matrices
     this->Pinv_mN.resize(4, 4);
     for (int i = 0; i < 4; ++i)
@@ -171,7 +175,11 @@ void SVSE_MHE_Node::timer_callback()
     // process measurements
     this->process_measurements();
 
-    
+    // SVSE / MHE core algorithm
+    this->svse_mhe();
+
+    // publish
+    // TO DO
 
 }
 
@@ -286,7 +294,7 @@ void SVSE_MHE_Node::svse_mhe()
     // build SVSE / MHE, implementation follows from mhe_example.py in ZonoOpt
 
     // dimensions
-    const int nx = 4; // state dimension
+    constexpr int nx = 4; // state dimension
 
     // number of time steps
     const int N = this->acc_buffer.get_size() - 1; // number of measurements minus one for the initial state
@@ -313,11 +321,19 @@ void SVSE_MHE_Node::svse_mhe()
     // normalized circle
     auto Z_circle = ZonoOpt::make_regular_zono_2D<double>(1, this->n_sides_circle, true);
     
-    // init changing matrices
+    // reused matrices
     Eigen::SparseMatrix<double> R_sc (2, 2);
-    Eigen::SparseMatrix<double> Qinv (4, 4);
-    Eigen::SparseMatrix<double> Rinv (2, 2);
-    Eigen::SparseMatrix<double> Qu (2, 2);
+    Eigen::SparseMatrix<double> Qinv (nx, nx);
+    Eigen::SparseMatrix<double> Rinv (nx, nx);
+    R_sc.setIdentity();
+    Qinv.setIdentity();
+    Rinv.setIdentity();
+
+    Eigen::SparseMatrix<double> mI (nx, nx);
+    mI.setIdentity();
+    mI = -1*mI;
+
+    std::vector<Eigen::Triplet<double>> triplets;
 
     // loop through time steps to build up conzono and cost
     for (int k=-N; k<0; ++k)
@@ -334,32 +350,103 @@ void SVSE_MHE_Node::svse_mhe()
         auto mBu = ZonoOpt::affine_map(u, mB);
 
         // process noise bounds and covariance
-        R_sc.insert(0, 0) = 2*acc.sigma_x;
-        R_sc.insert(1, 1) = 2*acc.sigma_y;
-        R_sc.makeCompressed();
+        R_sc.coeffRef(0, 0) = 2*acc.sigma_x;
+        R_sc.coeffRef(1, 1) = 2*acc.sigma_y;
         const auto Wu = ZonoOpt::affine_map<double>(*Z_circle, R_sc);
         const auto W = ZonoOpt::affine_map<double>(*Wu, this->B);
 
-        Qu.insert(0, 0) = std::pow(acc.sigma_x, 2);
-        Qu.insert(1, 1) = std::pow(acc.sigma_y, 2);
+        Eigen::SparseMatrix<double> sq_Qu_inv (2, 2);
+        sq_Qu_inv.coeffRef(0, 0) = 1/acc.sigma_x;
+        sq_Qu_inv.coeffRef(1, 1) = 1/acc.sigma_y;
+        Qinv = sq_Qu_inv.transpose()*this->BTBinv*sq_Qu_inv;
 
-
-        // get velocity
+        // get measurements
         const auto vel = this->vel_buffer.get_data().at(k + N + 1);
+        const auto pos = this->pos_buffer.get_data().at(k + N + 1);
+        Eigen::VectorXd y_vec (nx);
+        y_vec(0) = pos.m_x;
+        y_vec(1) = pos.m_y;
+        y_vec(2) = vel.m_x;
+        y_vec(3) = vel.m_y;
+        ZonoOpt::Point y(y_vec);
 
-        // measurement noise bounds
-        R_sc.insert(0, 0) = 2*vel.sigma_x;
-        R_sc.insert(1, 1) = 2*vel.sigma_y;
-        R_sc.makeCompressed();
+        // measurement noise bounds and covariance
+        R_sc.coeffRef(0, 0) = 2*vel.sigma_x;
+        R_sc.coeffRef(1, 1) = 2*vel.sigma_y;
+        auto V_vel = ZonoOpt::affine_map<double>(*Z_circle, R_sc);
+
+        R_sc.coeffRef(0, 0) = 2*pos.sigma_x;
+        R_sc.coeffRef(1, 1) = 2*pos.sigma_y;
+        auto V_pos = ZonoOpt::affine_map<double>(*Z_circle, R_sc);
+
+        const auto V = ZonoOpt::cartesian_product<double>(*V_pos, *V_vel);
+
+        Rinv.coeffRef(0, 0) = 1/std::pow(pos.sigma_x, 2);
+        Rinv.coeffRef(1, 1) = 1/std::pow(pos.sigma_y, 2);
+        Rinv.coeffRef(2, 2) = 1/std::pow(vel.sigma_x, 2);
+        Rinv.coeffRef(3, 3) = 1/std::pow(vel.sigma_y, 2);
 
         // feasible set of states from S and measurement
+        const auto mV = ZonoOpt::affine_map(V, mI);
+        const auto y_mV = ZonoOpt::minkowski_sum(y, *mV);
+        const auto Sy = ZonoOpt::intersection(*this->S, y_mV);
 
-
-
-
+        // propagate state and enforce constraints
+        Z = ZonoOpt::cartesian_product(ZonoOpt::cartesian_product(*Z, *W), *Sy);
         
+        Eigen::SparseMatrix<double> AImI (nx, Z->get_n()); // init
+        triplets.clear();
+        get_triplets_offset<double>(this->A, triplets, 0, Z->get_n()-3*nx);
+        for (int i=0; i<nx; ++i)
+        {
+            triplets.emplace_back(i, Z->get_n()-2*nx+i, 1);
+        }
+        for (int i=0; i<nx; ++i)
+        {
+            triplets.emplace_back(i, Z->get_n()-nx+i, -1);
+        }
+        AImI.setFromTriplets(triplets.begin(), triplets.end()); 
 
-       
+        Z = ZonoOpt::intersection(*Z, *mBu, AImI);
+
+        // cost
+        get_triplets_offset<double>(Qinv, P_triplets, idx, idx);
+        get_triplets_offset<double>(Rinv, P_triplets, idx+nx, idx+nx);
+        for (int i=0; i<nx; ++i)
+        {
+            q_vec.push_back(0);
+        }     
+        Eigen::VectorXd mRinv_y = -Rinv * y_vec;
+        for (int i=0; i<nx; ++i)
+        {
+            q_vec.push_back(mRinv_y(i));
+        }
+
+        // indexing
+        idx_w.emplace_back(std::vector<int>(nx));
+        std::iota(idx_w.back().begin(), idx_w.back().end(), idx);
+        idx_x.emplace_back(std::vector<int>(nx));
+        std::iota(idx_x.back().begin(), idx_x.back().end(), idx + nx);
+        idx += 2*nx;
     }
 
+    // set of all possible states at time k=0
+    this->X0 = ZonoOpt::project_onto_dims(*Z, idx_x.back());
+
+    // solve
+    ZonoOpt::ADMM_solution<double> sol;
+    ZonoOpt::ADMM_settings<double> settings; // default for now
+    auto xopt = Z->optimize_over(P, q, 0, settings, &sol);
+    this->infeasible = sol.infeasible;
+    if (!this->infeasible)
+    {
+        this->xhat.resize(nx);
+        for (int i=0; i<nx; ++i)
+        {
+            this->xhat(i) = xopt(idx_x.back()[i]);
+        }
+    }
 }
+
+
+
