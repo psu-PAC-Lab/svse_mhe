@@ -30,9 +30,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<double>("state_init.e_psi_max", this->state_init.e_psi_max);
     this->declare_parameter<double>("state_init.e_vx_max", this->state_init.e_vx_max);
     this->declare_parameter<double>("state_init.e_vy_max", this->state_init.e_vy_max);
-    this->declare_parameter<std::vector<double>>("mhe_cost_fcn.Qinv_diag", {1.0, 1.0, 1.0, 1.0});
-    this->declare_parameter<std::vector<double>>("mhe_cost_fcn.Rinv_diag", {1.0, 1.0});
-    this->declare_parameter<std::vector<double>>("mhe_cost_fcn.Pinv_mN_diag", {1.0, 1.0, 1.0, 1.0});    
+    this->declare_parameter<std::vector<double>>("Pinv_mN_diag", {1.0, 1.0, 1.0, 1.0});    
 
     // get parameters
     this->get_parameter("loop_time", this->loop_time);
@@ -52,10 +50,8 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->get_parameter("state_init.e_vx_max", this->state_init.e_vx_max);
     this->get_parameter("state_init.e_vy_max", this->state_init.e_vy_max);
 
-    std::vector<double> Qinv_diag, Rinv_diag, Pinv_mN_diag;
-    this->get_parameter("mhe_cost_fcn.Qinv_diag", Qinv_diag);
-    this->get_parameter("mhe_cost_fcn.Rinv_diag", Rinv_diag);
-    this->get_parameter("mhe_cost_fcn.Pinv_mN_diag", Pinv_mN_diag);
+    std::vector<double> Pinv_mN_diag;
+    this->get_parameter("Pinv_mN_diag", Pinv_mN_diag);
 
     // logging
     RCLCPP_INFO(this->get_logger(), "Loop time: %f seconds", this->loop_time);
@@ -102,22 +98,6 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     triplets.clear();
 
     // build cost function matrices
-    this->Qinv.resize(4, 4);
-    for (int i = 0; i < 4; ++i)
-    {
-        triplets.emplace_back(i, i, Qinv_diag[i]);
-    }
-    this->Qinv.setFromTriplets(triplets.begin(), triplets.end());
-    triplets.clear();
-
-    this->Rinv.resize(2, 2);
-    for (int i = 0; i < 2; ++i)
-    {
-        triplets.emplace_back(i, i, Rinv_diag[i]);
-    }   
-    this->Rinv.setFromTriplets(triplets.begin(), triplets.end());
-    triplets.clear();
-
     this->Pinv_mN.resize(4, 4);
     for (int i = 0; i < 4; ++i)
     {
@@ -129,9 +109,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     // logging
     RCLCPP_INFO_STREAM(this->get_logger(), "Dynamics matrix A:\n" << this->A.toDense());
     RCLCPP_INFO_STREAM(this->get_logger(), "Dynamics matrix B:\n" << this->B.toDense());
-    RCLCPP_INFO_STREAM(this->get_logger(), "Cost function matrix Qinv:\n" << this->Qinv.toDense());
-    RCLCPP_INFO_STREAM(this->get_logger(), "Cost function matrix Rinv:\n" << this->Rinv.toDense());
-    RCLCPP_INFO_STREAM(this->get_logger(), "Cost function matrix Pinv_mN:\n" << this->Pinv_mN.toDense());
+    RCLCPP_INFO_STREAM(this->get_logger(), "Prior covariance matrix Pinv_mN:\n" << this->Pinv_mN.toDense());
 
     // start timer
     this->timer = this->create_wall_timer(static_cast<std::chrono::duration<double>>(this->loop_time), std::bind(&SVSE_MHE_Node::timer_callback, this));

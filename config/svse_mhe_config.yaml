@@ -17,8 +17,5 @@
       e_psi_max: 0.175 # max error [rad]
       e_vx_max: 0.001 # max error [m/s]
       e_vy_max: 0.001 # max error [m/s]
-    mhe_cost_fcn:
-      Qinv_diag: [1., 1., 1., 1.]
-      Rinv_diag: [1., 1.]
-      Pinv_mN_diag: [1., 1., 1., 1.]
+    Pinv_mN_diag: [0., 0., 0., 0.]
     

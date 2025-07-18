@@ -109,7 +109,7 @@ class SVSE_MHE_Node : public rclcpp::Node
         bool first_imu_msg_received = false, first = true;
         MeasurementBuffer acc_buffer, vel_buffer;
         ZonoOpt::ZonoPtrD Z_mN, Z_0;
-        Eigen::SparseMatrix<double> A, B, Qinv, Rinv, Pinv_mN;
+        Eigen::SparseMatrix<double> A, B, Pinv_mN;
 
         // core functions
         void process_measurements();
