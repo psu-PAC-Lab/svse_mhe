@@ -17,6 +17,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<double>("loop_time", this->loop_time);
     this->declare_parameter<int>("horizon", this->horizon);
     this->declare_parameter<int>("n_sides_circle", this->n_sides_circle);
+    this->declare_parameter<int>("n_iter_bounding_box", this->n_iter_bounding_box);
     this->declare_parameter<std::string>("imu_topic", this->imu_topic);
     this->declare_parameter<std::string>("odometry_topic", this->odometry_topic);
     this->declare_parameter<std::string>("pose_topic", this->pose_topic);
@@ -34,6 +35,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->get_parameter("loop_time", this->loop_time);
     this->get_parameter("horizon", this->horizon);
     this->get_parameter("n_sides_circle", this->n_sides_circle);
+    this->get_parameter("n_iter_bounding_box", this->n_iter_bounding_box);
     this->get_parameter("imu_topic", this->imu_topic);
     this->get_parameter("odometry_topic", this->odometry_topic);
     this->get_parameter("pose_topic", this->pose_topic);
@@ -55,6 +57,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     RCLCPP_INFO(this->get_logger(), "Loop time: %f seconds", this->loop_time);
     RCLCPP_INFO(this->get_logger(), "MHE horizon: %d", this->horizon);
     RCLCPP_INFO(this->get_logger(), "Number of sides for circle approximation: %d", this->n_sides_circle);
+    RCLCPP_INFO(this->get_logger(), "Number of iterations for bounding box approximation: %d", this->n_iter_bounding_box);
     RCLCPP_INFO(this->get_logger(), "IMU topic: %s", this->imu_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Odometry topic: %s", this->odometry_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Pose topic: %s", this->pose_topic.c_str());
@@ -172,11 +175,23 @@ void SVSE_MHE_Node::timer_callback()
         // logging
         RCLCPP_INFO_STREAM(this->get_logger(), "First messages received, Z_mN = \n" << *this->Z_mN);
 
+        // init
+        this->count = 0;
         this->first = false;
     }
 
+    // increment count
+    this->count++;
+
     // process measurements
     this->process_measurements();
+
+    // compute bounding box if necessary
+    if (this->count % this->n_iter_bounding_box == 0)
+    {
+        // compute bounding box
+        this->Z_mN = this->Z_mN->bounding_box();
+    }
 
     // SVSE / MHE core algorithm
     this->svse_mhe(start_time);

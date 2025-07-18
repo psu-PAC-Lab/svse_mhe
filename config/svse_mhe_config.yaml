@@ -3,6 +3,7 @@
     loop_time: 0.1
     horizon: 15 # MHE horizon
     n_sides_circle: 8 # number of sides for the circle approximation
+    n_iter_bounding_box: 10 # use bounding box approximation every n_iter_bounding_box iterations
     imu_topic: "/imu_broadcaster/imu"
     odometry_topic: "/rosbot_base_controller/odom"
     pose_topic: "pose"

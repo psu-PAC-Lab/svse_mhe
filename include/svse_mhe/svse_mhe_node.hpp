@@ -98,6 +98,7 @@ class SVSE_MHE_Node : public rclcpp::Node
         std::string pose_topic = "pose";
         int horizon = 15; // mhe horizon 
         int n_sides_circle = 8; // number of sides for the circle approximation
+        int n_iter_bounding_box = 10; // use bounding box approximation every n_iter_bounding_box iterations
 
         // fields
         std::shared_ptr<sensor_msgs::msg::Imu> latest_imu_msg;
@@ -105,6 +106,7 @@ class SVSE_MHE_Node : public rclcpp::Node
         std::shared_ptr<geometry_msgs::msg::PoseWithCovarianceStamped> latest_pose_msg;
 
         // internal variables
+        int count = 0;
         double delta_heading;
         bool first_imu_msg_received = false, first = true, infeasible=false, converged=true;
         MeasurementBuffer acc_buffer, vel_buffer, pos_buffer;
