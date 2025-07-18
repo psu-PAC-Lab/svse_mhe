@@ -138,6 +138,9 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
 // timer callback
 void SVSE_MHE_Node::timer_callback()
 {
+    // start timer
+    auto start_time = std::chrono::high_resolution_clock::now();
+
     // wait for messages
     if (!this->latest_imu_msg || !this->latest_odometry_msg || !this->latest_pose_msg)
     {
@@ -176,10 +179,25 @@ void SVSE_MHE_Node::timer_callback()
     this->process_measurements();
 
     // SVSE / MHE core algorithm
-    this->svse_mhe();
+    this->svse_mhe(start_time);
 
     // publish
-    // TO DO
+    if (this->infeasible)
+    {
+        RCLCPP_ERROR(this->get_logger(), "MHE is infeasible / SVSE is empty set");
+        return;
+    }
+
+    if (!this->converged)
+    {
+        RCLCPP_WARN(this->get_logger(), "MHE did not converge");
+    }
+    else
+    {
+        RCLCPP_INFO(this->get_logger(), "MHE converged successfully");
+    }
+
+    // TO DO: actually publish result
 
 }
 
@@ -289,7 +307,7 @@ void SVSE_MHE_Node::process_measurements()
                 sigma_xddot, sigma_yddot, sigma_xdot, sigma_ydot);
 }
 
-void SVSE_MHE_Node::svse_mhe()
+void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_resolution_clock>& start_time)
 {
     // build SVSE / MHE, implementation follows from mhe_example.py in ZonoOpt
 
@@ -456,7 +474,16 @@ void SVSE_MHE_Node::svse_mhe()
 
     // solve
     ZonoOpt::ADMM_solution<double> sol;
-    ZonoOpt::ADMM_settings<double> settings; // default for now
+    ZonoOpt::ADMM_settings<double> settings; // default for now except for max time
+    settings.t_max = this->loop_time - static_cast<double>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::high_resolution_clock::now() - start_time)*1e-9);
+    if (settings.t_max < 0)
+    {
+        RCLCPP_ERROR(this->get_logger(), "No time to run MHE, returning.");
+        this->infeasible = true;
+        this->converged = false;
+        return;
+    }
+
     auto xopt = Z->optimize_over(P, q, 0, settings, &sol);
     this->infeasible = sol.infeasible;
     if (!this->infeasible)
@@ -467,6 +494,7 @@ void SVSE_MHE_Node::svse_mhe()
             this->xhat(i) = xopt(idx_x.back()[i]);
         }
     }
+    this->converged = sol.converged;
 }
 
 

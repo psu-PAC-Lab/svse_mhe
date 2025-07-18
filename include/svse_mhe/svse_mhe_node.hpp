@@ -106,7 +106,7 @@ class SVSE_MHE_Node : public rclcpp::Node
 
         // internal variables
         double delta_heading;
-        bool first_imu_msg_received = false, first = true, infeasible=false;
+        bool first_imu_msg_received = false, first = true, infeasible=false, converged=true;
         MeasurementBuffer acc_buffer, vel_buffer, pos_buffer;
         ZonoOpt::ZonoPtrD Z_mN, Z_0;
         std::unique_ptr<ZonoOpt::Zono<double>> S;
