@@ -387,23 +387,35 @@ void SVSE_MHE_Node::svse_mhe()
         Rinv.coeffRef(3, 3) = 1/std::pow(vel.sigma_y, 2);
 
         // feasible set of states from S and measurement
-        const auto mV = ZonoOpt::affine_map(V, mI);
+        const auto mV = ZonoOpt::affine_map(*V, mI);
         const auto y_mV = ZonoOpt::minkowski_sum(y, *mV);
-        const auto Sy = ZonoOpt::intersection(*this->S, y_mV);
+        const auto Sy = ZonoOpt::intersection<double>(*this->S, *y_mV);
 
         // propagate state and enforce constraints
-        Z = ZonoOpt::cartesian_product(ZonoOpt::cartesian_product(*Z, *W), *Sy);
-        
-        Eigen::SparseMatrix<double> AImI (nx, Z->get_n()); // init
+        Z = ZonoOpt::cartesian_product<double>(*ZonoOpt::cartesian_product<double>(*Z, *W), *Sy);
+        int n_Zc;
+        if (Z->is_conzono())
+        {
+            std::unique_ptr<ZonoOpt::ConZono<double>> Zc;
+            *Zc = *dynamic_cast<ZonoOpt::ConZono<double>*>(Z.get()); // note: this awkwardness is fixed in forthcoming version
+            n_Zc = Zc->get_n();
+        }
+        else
+        {
+            RCLCPP_ERROR(this->get_logger(), "Z is not a conzono, have not implemented type checking b/c this is fixed in forthcoming version.");
+            return;
+        }
+
+        Eigen::SparseMatrix<double> AImI (nx, n_Zc); // init
         triplets.clear();
-        get_triplets_offset<double>(this->A, triplets, 0, Z->get_n()-3*nx);
+        get_triplets_offset<double>(this->A, triplets, 0, n_Zc-3*nx);
         for (int i=0; i<nx; ++i)
         {
-            triplets.emplace_back(i, Z->get_n()-2*nx+i, 1);
+            triplets.emplace_back(i, n_Zc-2*nx+i, 1);
         }
         for (int i=0; i<nx; ++i)
         {
-            triplets.emplace_back(i, Z->get_n()-nx+i, -1);
+            triplets.emplace_back(i, n_Zc-nx+i, -1);
         }
         AImI.setFromTriplets(triplets.begin(), triplets.end()); 
 
@@ -431,7 +443,16 @@ void SVSE_MHE_Node::svse_mhe()
     }
 
     // set of all possible states at time k=0
-    this->X0 = ZonoOpt::project_onto_dims(*Z, idx_x.back());
+    this->Z_0 = ZonoOpt::project_onto_dims(*Z, idx_x.back());
+
+    // cost function matrix / vector
+    Eigen::SparseMatrix<double> P (idx, idx);
+    P.setFromTriplets(P_triplets.begin(), P_triplets.end());
+    Eigen::VectorXd q (idx);
+    for (int i=0; i<idx; ++i)
+    {
+        q(i) = q_vec[i];
+    }
 
     // solve
     ZonoOpt::ADMM_solution<double> sol;
