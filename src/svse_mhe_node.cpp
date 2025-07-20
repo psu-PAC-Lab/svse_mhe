@@ -18,6 +18,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<int>("horizon", this->horizon);
     this->declare_parameter<int>("n_sides_circle", this->n_sides_circle);
     this->declare_parameter<int>("n_iter_bounding_box", this->n_iter_bounding_box);
+    this->declare_parameter<int>("imu_bias_cycles", this->imu_bias_cycles);
     this->declare_parameter<std::string>("imu_topic", this->imu_topic);
     this->declare_parameter<std::string>("odometry_topic", this->odometry_topic);
     this->declare_parameter<std::string>("pose_topic", this->pose_topic);
@@ -36,6 +37,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->get_parameter("horizon", this->horizon);
     this->get_parameter("n_sides_circle", this->n_sides_circle);
     this->get_parameter("n_iter_bounding_box", this->n_iter_bounding_box);
+    this->get_parameter("imu_bias_cycles", this->imu_bias_cycles);
     this->get_parameter("imu_topic", this->imu_topic);
     this->get_parameter("odometry_topic", this->odometry_topic);
     this->get_parameter("pose_topic", this->pose_topic);
@@ -58,6 +60,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     RCLCPP_INFO(this->get_logger(), "MHE horizon: %d", this->horizon);
     RCLCPP_INFO(this->get_logger(), "Number of sides for circle approximation: %d", this->n_sides_circle);
     RCLCPP_INFO(this->get_logger(), "Number of iterations for bounding box approximation: %d", this->n_iter_bounding_box);
+    RCLCPP_INFO(this->get_logger(), "IMU bias cycles: %d", this->imu_bias_cycles);
     RCLCPP_INFO(this->get_logger(), "IMU topic: %s", this->imu_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Odometry topic: %s", this->odometry_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Pose topic: %s", this->pose_topic.c_str());
@@ -153,25 +156,25 @@ void SVSE_MHE_Node::timer_callback()
     }
     else if (this->first)
     {
+        auto Z_circle = ZonoOpt::make_regular_zono_2D(1, this->n_sides_circle, true);
+
         // init Z_mN
         Eigen::Vector<double, 2> init_pos;
         init_pos << this->latest_pose_msg->pose.pose.position.x, this->latest_pose_msg->pose.pose.position.y;
-        auto Z_xy = ZonoOpt::make_regular_zono_2D(1, this->n_sides_circle, true, init_pos);
         Eigen::SparseMatrix<double> R_xy(2, 2);
         R_xy.insert(0, 0) = 2*this->latest_pose_msg->pose.covariance[0]; // x covariance
         R_xy.insert(1, 1) = 2*this->latest_pose_msg->pose.covariance[7]; // y covariance
         R_xy.makeCompressed();
-        auto Z_xy_scaled = ZonoOpt::affine_map(*Z_xy, R_xy);
+        auto Z_xy = ZonoOpt::affine_map(*Z_circle, R_xy, init_pos);
 
         Eigen::Vector<double, 2> init_vel;
         init_vel << this->latest_odometry_msg->twist.twist.linear.x, this->latest_odometry_msg->twist.twist.linear.y;
-        auto Z_xy_dot = ZonoOpt::make_regular_zono_2D(1, this->n_sides_circle, true, init_vel);
         Eigen::SparseMatrix<double> R_xy_dot(2, 2);
         R_xy_dot.insert(0, 0) = 2*this->latest_odometry_msg->twist.covariance[0]; // vx covariance
         R_xy_dot.insert(1, 1) = 2*this->latest_odometry_msg->twist.covariance[7]; // vy covariance
-        auto Z_xy_dot_scaled = ZonoOpt::affine_map(*Z_xy_dot, R_xy_dot);
+        auto Z_xy_dot = ZonoOpt::affine_map(*Z_circle, R_xy_dot, init_vel);
 
-        this->Z_mN = ZonoOpt::cartesian_product(*Z_xy_scaled, *Z_xy_dot_scaled);
+        this->Z_mN = ZonoOpt::cartesian_product(*Z_xy, *Z_xy_dot);
 
         // logging
         RCLCPP_INFO_STREAM(this->get_logger(), "First messages received, Z_mN = \n" << *this->Z_mN);
@@ -232,10 +235,21 @@ void SVSE_MHE_Node::timer_callback()
 // subscriber callbacks
 void SVSE_MHE_Node::imu_callback(const sensor_msgs::msg::Imu::SharedPtr msg)
 {
-    if (!this->first_imu_msg_received)
+    if (!this->imu_bias_corrected && this->imu_bias_count < this->imu_bias_cycles)
+    {
+        // accumulate IMU bias
+        this->ax_bias += msg->linear_acceleration.x;
+        this->ay_bias += msg->linear_acceleration.y;
+        this->imu_bias_count++;
+        RCLCPP_DEBUG(this->get_logger(), "Accumulating IMU bias, count: %d", this->imu_bias_count);
+        return;
+    }
+    else if (!this->imu_bias_corrected)
     {
         this->delta_heading = 2 * std::asin(msg->orientation.z) - this->state_init.psi;
-        this->first_imu_msg_received = true;
+        this->ax_bias /= this->imu_bias_cycles;
+        this->ay_bias /= this->imu_bias_cycles;
+        this->imu_bias_corrected = true;
         RCLCPP_DEBUG(this->get_logger(), "First IMU message received, delta_heading = %f", this->delta_heading);
     }
 
@@ -273,8 +287,8 @@ void SVSE_MHE_Node::process_measurements()
     double c_psi = std::cos(psi);
 
     // get linear acceleration
-    double ax_b = this->latest_imu_msg->linear_acceleration.x; // body frame
-    double ay_b = this->latest_imu_msg->linear_acceleration.y; // body frame
+    double ax_b = this->latest_imu_msg->linear_acceleration.x - this->ax_bias; // body frame
+    double ay_b = this->latest_imu_msg->linear_acceleration.y - this->ay_bias; // body frame
     double xddot = ax_b * c_psi + ay_b * s_psi  ; // transform to x/y frame
     double yddot = -ax_b * s_psi + ay_b * c_psi;
 
@@ -327,6 +341,16 @@ void SVSE_MHE_Node::process_measurements()
         std::sqrt(this->latest_pose_msg->pose.covariance[0]),
         std::sqrt(this->latest_pose_msg->pose.covariance[7])
     });
+
+    // DEBUG
+    RCLCPP_INFO_STREAM(this->get_logger(), "Acceleration measurements: xddot = " << xddot << ", yddot = " << yddot
+        << ", sigma_xddot = " << sigma_xddot << ", sigma_yddot = " << sigma_yddot);
+    RCLCPP_INFO_STREAM(this->get_logger(), "Velocity measurements: xdot = " << xdot << ", ydot = " << ydot
+        << ", sigma_xdot = " << sigma_xdot << ", sigma_ydot = " << sigma_ydot);
+    RCLCPP_INFO_STREAM(this->get_logger(), "Position measurements: x = " << this->latest_pose_msg->pose.pose.position.x
+        << ", y = " << this->latest_pose_msg->pose.pose.position.y
+        << ", sigma_x = " << std::sqrt(this->latest_pose_msg->pose.covariance[0])
+        << ", sigma_y = " << std::sqrt(this->latest_pose_msg->pose.covariance[7]));
 
     // logging
     RCLCPP_DEBUG(this->get_logger(), "Processed measurements: xddot = %f, yddot = %f, xdot = %f, ydot = %f",
@@ -455,12 +479,6 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
 
         Z = ZonoOpt::intersection(*Z, *mBu, AImI);
 
-        // update Z_mN
-        if (k == -N)
-        {
-            this->Z_mN = ZonoOpt::project_onto_dims(*Z, idx_x.front());
-        }
-
         // cost
         get_triplets_offset<double>(Qinv, P_triplets, idx, idx);
         get_triplets_offset<double>(Rinv, P_triplets, idx+nx, idx+nx);
@@ -480,6 +498,12 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
         idx_x.emplace_back(std::vector<int>(nx));
         std::iota(idx_x.back().begin(), idx_x.back().end(), idx + nx);
         idx += 2*nx;
+
+        // update Z_mN
+        if (k == -N)
+        {
+            this->Z_mN = ZonoOpt::project_onto_dims(*Z, idx_x[1]);
+        }
     }
 
     // set of all possible states at time k=0

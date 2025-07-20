@@ -102,6 +102,7 @@ class SVSE_MHE_Node : public rclcpp::Node
         int horizon = 15; // mhe horizon 
         int n_sides_circle = 8; // number of sides for the circle approximation
         int n_iter_bounding_box = 10; // use bounding box approximation every n_iter_bounding_box iterations
+        int imu_bias_cycles = 10; // number of cycles to average IMU bias
 
         // fields
         std::shared_ptr<sensor_msgs::msg::Imu> latest_imu_msg;
@@ -109,9 +110,9 @@ class SVSE_MHE_Node : public rclcpp::Node
         std::shared_ptr<geometry_msgs::msg::PoseWithCovarianceStamped> latest_pose_msg;
 
         // internal variables
-        int count = 0;
-        double delta_heading;
-        bool first_imu_msg_received = false, first = true, infeasible=false, converged=true;
+        int count = 0, imu_bias_count = 0;
+        double delta_heading=0, ax_bias=0, ay_bias=0;
+        bool imu_bias_corrected = false, first = true, infeasible=false, converged=true;
         MeasurementBuffer acc_buffer, vel_buffer, pos_buffer;
         ZonoOpt::ZonoPtr Z_mN, Z_0, S;
         Eigen::SparseMatrix<double> A, B, BTBinv, Pinv_mN;
