@@ -162,16 +162,16 @@ void SVSE_MHE_Node::timer_callback()
         Eigen::Vector<double, 2> init_pos;
         init_pos << this->latest_pose_msg->pose.pose.position.x, this->latest_pose_msg->pose.pose.position.y;
         Eigen::SparseMatrix<double> R_xy(2, 2);
-        R_xy.insert(0, 0) = 2*this->latest_pose_msg->pose.covariance[0]; // x covariance
-        R_xy.insert(1, 1) = 2*this->latest_pose_msg->pose.covariance[7]; // y covariance
+        R_xy.insert(0, 0) = 2*std::sqrt(this->latest_pose_msg->pose.covariance[0]); // x covariance
+        R_xy.insert(1, 1) = 2*std::sqrt(this->latest_pose_msg->pose.covariance[7]); // y covariance
         R_xy.makeCompressed();
         auto Z_xy = ZonoOpt::affine_map(*Z_circle, R_xy, init_pos);
 
         Eigen::Vector<double, 2> init_vel;
         init_vel << this->latest_odometry_msg->twist.twist.linear.x, this->latest_odometry_msg->twist.twist.linear.y;
         Eigen::SparseMatrix<double> R_xy_dot(2, 2);
-        R_xy_dot.insert(0, 0) = 2*this->latest_odometry_msg->twist.covariance[0]; // vx covariance
-        R_xy_dot.insert(1, 1) = 2*this->latest_odometry_msg->twist.covariance[7]; // vy covariance
+        R_xy_dot.insert(0, 0) = 2*std::sqrt(this->latest_odometry_msg->twist.covariance[0]); // vx covariance
+        R_xy_dot.insert(1, 1) = 2*std::sqrt(this->latest_odometry_msg->twist.covariance[7]); // vy covariance
         auto Z_xy_dot = ZonoOpt::affine_map(*Z_circle, R_xy_dot, init_vel);
 
         this->Z_mN = ZonoOpt::cartesian_product(*Z_xy, *Z_xy_dot);
@@ -229,7 +229,7 @@ void SVSE_MHE_Node::timer_callback()
     }
 
     // TO DO: actually publish result
-
+    RCLCPP_INFO_STREAM(this->get_logger(), "xhat = " << this->xhat.transpose());
 }
 
 // subscriber callbacks
@@ -305,7 +305,7 @@ void SVSE_MHE_Node::process_measurements()
     double sigma_vy2 = this->latest_odometry_msg->twist.covariance[7];
 
     // heading covariance
-    double sigma_psi2 = std::pow(this->latest_imu_msg->orientation_covariance[8], 2) + this->state_init.e_psi_max;
+    double sigma_psi2 = this->latest_imu_msg->orientation_covariance[8] + std::pow(this->state_init.e_psi_max, 2);
 
     // transform into x/y frame
     double sigma_xddot = std::sqrt(
@@ -341,16 +341,6 @@ void SVSE_MHE_Node::process_measurements()
         std::sqrt(this->latest_pose_msg->pose.covariance[0]),
         std::sqrt(this->latest_pose_msg->pose.covariance[7])
     });
-
-    // DEBUG
-    RCLCPP_INFO_STREAM(this->get_logger(), "Acceleration measurements: xddot = " << xddot << ", yddot = " << yddot
-        << ", sigma_xddot = " << sigma_xddot << ", sigma_yddot = " << sigma_yddot);
-    RCLCPP_INFO_STREAM(this->get_logger(), "Velocity measurements: xdot = " << xdot << ", ydot = " << ydot
-        << ", sigma_xdot = " << sigma_xdot << ", sigma_ydot = " << sigma_ydot);
-    RCLCPP_INFO_STREAM(this->get_logger(), "Position measurements: x = " << this->latest_pose_msg->pose.pose.position.x
-        << ", y = " << this->latest_pose_msg->pose.pose.position.y
-        << ", sigma_x = " << std::sqrt(this->latest_pose_msg->pose.covariance[0])
-        << ", sigma_y = " << std::sqrt(this->latest_pose_msg->pose.covariance[7]));
 
     // logging
     RCLCPP_DEBUG(this->get_logger(), "Processed measurements: xddot = %f, yddot = %f, xdot = %f, ydot = %f",
