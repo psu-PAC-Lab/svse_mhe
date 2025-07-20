@@ -75,6 +75,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     // initialize buffers
     this->acc_buffer.init(this->horizon+1); // buffer size for acceleration measurements
     this->vel_buffer.init(this->horizon+1); // buffer size for velocity measurements
+    this->pos_buffer.init(this->horizon+1); // buffer size for position measurements
 
     // build dynamics matrices
     std::vector<Eigen::Triplet<double>> triplets;
@@ -126,7 +127,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
         x_min_eigen(i) = x_min_vec[i];
         x_max_eigen(i) = x_max_vec[i];
     }
-    this->S = ZonoOpt::interval_2_zono<double>(x_min_eigen, x_max_eigen);
+    this->S = ZonoOpt::interval_2_zono(x_min_eigen, x_max_eigen);
 
     // log
     RCLCPP_INFO_STREAM(this->get_logger(), "Feasible set S: \n" << *this->S);
@@ -155,7 +156,7 @@ void SVSE_MHE_Node::timer_callback()
         // init Z_mN
         Eigen::Vector<double, 2> init_pos;
         init_pos << this->latest_pose_msg->pose.pose.position.x, this->latest_pose_msg->pose.pose.position.y;
-        auto Z_xy = ZonoOpt::make_regular_zono_2D<double>(1, this->n_sides_circle, true, init_pos);
+        auto Z_xy = ZonoOpt::make_regular_zono_2D(1, this->n_sides_circle, true, init_pos);
         Eigen::SparseMatrix<double> R_xy(2, 2);
         R_xy.insert(0, 0) = 2*this->latest_pose_msg->pose.covariance[0]; // x covariance
         R_xy.insert(1, 1) = 2*this->latest_pose_msg->pose.covariance[7]; // y covariance
@@ -164,13 +165,13 @@ void SVSE_MHE_Node::timer_callback()
 
         Eigen::Vector<double, 2> init_vel;
         init_vel << this->latest_odometry_msg->twist.twist.linear.x, this->latest_odometry_msg->twist.twist.linear.y;
-        auto Z_xy_dot = ZonoOpt::make_regular_zono_2D<double>(1, this->n_sides_circle, true, init_vel);
+        auto Z_xy_dot = ZonoOpt::make_regular_zono_2D(1, this->n_sides_circle, true, init_vel);
         Eigen::SparseMatrix<double> R_xy_dot(2, 2);
         R_xy_dot.insert(0, 0) = 2*this->latest_odometry_msg->twist.covariance[0]; // vx covariance
         R_xy_dot.insert(1, 1) = 2*this->latest_odometry_msg->twist.covariance[7]; // vy covariance
         auto Z_xy_dot_scaled = ZonoOpt::affine_map(*Z_xy_dot, R_xy_dot);
 
-        this->Z_mN = ZonoOpt::cartesian_product<double>(*Z_xy_scaled, *Z_xy_dot_scaled);
+        this->Z_mN = ZonoOpt::cartesian_product(*Z_xy_scaled, *Z_xy_dot_scaled);
 
         // logging
         RCLCPP_INFO_STREAM(this->get_logger(), "First messages received, Z_mN = \n" << *this->Z_mN);
@@ -184,17 +185,23 @@ void SVSE_MHE_Node::timer_callback()
     this->count++;
 
     // process measurements
+    RCLCPP_INFO(this->get_logger(), "Processing measurements...");
     this->process_measurements();
+    RCLCPP_INFO(this->get_logger(), "Measurements processed.");
 
     // compute bounding box if necessary
     if (this->count % this->n_iter_bounding_box == 0)
     {
         // compute bounding box
+        RCLCPP_INFO(this->get_logger(), "Computing bounding box approximation...");
         this->Z_mN = this->Z_mN->bounding_box();
+        RCLCPP_INFO_STREAM(this->get_logger(), "Bounding box approximation computed, Z_mN = \n" << *this->Z_mN);
     }
 
     // SVSE / MHE core algorithm
+    RCLCPP_INFO(this->get_logger(), "Running SVSE / MHE...");
     this->svse_mhe(start_time);
+    RCLCPP_INFO(this->get_logger(), "SVSE / MHE completed.");
 
     // publish
     if (this->infeasible)
@@ -336,9 +343,12 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
     std::vector<std::vector<int>> idx_x, idx_w;
     int idx = 0;
 
+    RCLCPP_INFO(this->get_logger(), "HERE 0");
+
     // init conzono
-    ZonoOpt::ZonoPtrD Z;
-    *Z = *this->Z_mN;
+    ZonoOpt::ZonoPtr Z (this->Z_mN->clone()); // clone the initial conzono
+
+    RCLCPP_INFO(this->get_logger(), "HERE 1");
 
     // indexing
     idx_x.emplace_back(std::vector<int>(nx));
@@ -352,7 +362,9 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
         q_vec.push_back(0);
 
     // normalized circle
-    auto Z_circle = ZonoOpt::make_regular_zono_2D<double>(1, this->n_sides_circle, true);
+    auto Z_circle = ZonoOpt::make_regular_zono_2D(1, this->n_sides_circle, true);
+
+    RCLCPP_INFO(this->get_logger(), "HERE 2");
     
     // reused matrices
     Eigen::SparseMatrix<double> R_sc (2, 2);
@@ -371,8 +383,12 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
     // loop through time steps to build up conzono and cost
     for (int k=-N; k<0; ++k)
     {
+        RCLCPP_INFO(this->get_logger(), "HERE 3");
+
         // get acceleration
         const auto acc = this->acc_buffer.get_data().at(k + N);
+
+        RCLCPP_INFO(this->get_logger(), "HERE 4");
 
         // control input
         Eigen::VectorXd u_vec(2);
@@ -382,16 +398,20 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
         const Eigen::SparseMatrix<double> mB = -this->B;
         auto mBu = ZonoOpt::affine_map(u, mB);
 
+        RCLCPP_INFO(this->get_logger(), "HERE 5");
+
         // process noise bounds and covariance
         R_sc.coeffRef(0, 0) = 2*acc.sigma_x;
         R_sc.coeffRef(1, 1) = 2*acc.sigma_y;
-        const auto Wu = ZonoOpt::affine_map<double>(*Z_circle, R_sc);
-        const auto W = ZonoOpt::affine_map<double>(*Wu, this->B);
+        const auto Wu = ZonoOpt::affine_map(*Z_circle, R_sc);
+        const auto W = ZonoOpt::affine_map(*Wu, this->B);
 
         Eigen::SparseMatrix<double> sq_Qu_inv (2, 2);
         sq_Qu_inv.coeffRef(0, 0) = 1/acc.sigma_x;
         sq_Qu_inv.coeffRef(1, 1) = 1/acc.sigma_y;
         Qinv = sq_Qu_inv.transpose()*this->BTBinv*sq_Qu_inv;
+
+        RCLCPP_INFO(this->get_logger(), "HERE 6");
 
         // get measurements
         const auto vel = this->vel_buffer.get_data().at(k + N + 1);
@@ -403,61 +423,61 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
         y_vec(3) = vel.m_y;
         ZonoOpt::Point y(y_vec);
 
+        RCLCPP_INFO(this->get_logger(), "HERE 7");
+
         // measurement noise bounds and covariance
         R_sc.coeffRef(0, 0) = 2*vel.sigma_x;
         R_sc.coeffRef(1, 1) = 2*vel.sigma_y;
-        auto V_vel = ZonoOpt::affine_map<double>(*Z_circle, R_sc);
+        auto V_vel = ZonoOpt::affine_map(*Z_circle, R_sc);
 
         R_sc.coeffRef(0, 0) = 2*pos.sigma_x;
         R_sc.coeffRef(1, 1) = 2*pos.sigma_y;
-        auto V_pos = ZonoOpt::affine_map<double>(*Z_circle, R_sc);
+        auto V_pos = ZonoOpt::affine_map(*Z_circle, R_sc);
 
-        const auto V = ZonoOpt::cartesian_product<double>(*V_pos, *V_vel);
+        const auto V = ZonoOpt::cartesian_product(*V_pos, *V_vel);
 
         Rinv.coeffRef(0, 0) = 1/std::pow(pos.sigma_x, 2);
         Rinv.coeffRef(1, 1) = 1/std::pow(pos.sigma_y, 2);
         Rinv.coeffRef(2, 2) = 1/std::pow(vel.sigma_x, 2);
         Rinv.coeffRef(3, 3) = 1/std::pow(vel.sigma_y, 2);
 
+        RCLCPP_INFO(this->get_logger(), "HERE 8");
+
         // feasible set of states from S and measurement
         const auto mV = ZonoOpt::affine_map(*V, mI);
         const auto y_mV = ZonoOpt::minkowski_sum(y, *mV);
-        const auto Sy = ZonoOpt::intersection<double>(*this->S, *y_mV);
+        const auto Sy = ZonoOpt::intersection(*this->S, *y_mV);
+
+        RCLCPP_INFO(this->get_logger(), "HERE 9");
 
         // propagate state and enforce constraints
-        Z = ZonoOpt::cartesian_product<double>(*ZonoOpt::cartesian_product<double>(*Z, *W), *Sy);
-        int n_Zc;
-        if (Z->is_conzono())
-        {
-            std::unique_ptr<ZonoOpt::ConZono<double>> Zc;
-            *Zc = *dynamic_cast<ZonoOpt::ConZono<double>*>(Z.get()); // note: this awkwardness is fixed in forthcoming version
-            n_Zc = Zc->get_n();
-        }
-        else
-        {
-            RCLCPP_ERROR(this->get_logger(), "Z is not a conzono, have not implemented type checking b/c this is fixed in forthcoming version.");
-            return;
-        }
+        Z = ZonoOpt::cartesian_product(*ZonoOpt::cartesian_product(*Z, *W), *Sy);
+        const int n_Z = Z->get_n();
 
-        Eigen::SparseMatrix<double> AImI (nx, n_Zc); // init
+        RCLCPP_INFO(this->get_logger(), "HERE 10");
+
+        Eigen::SparseMatrix<double> AImI (nx, n_Z); // init
         triplets.clear();
-        get_triplets_offset<double>(this->A, triplets, 0, n_Zc-3*nx);
+        get_triplets_offset<double>(this->A, triplets, 0, n_Z-3*nx);
         for (int i=0; i<nx; ++i)
         {
-            triplets.emplace_back(i, n_Zc-2*nx+i, 1);
+            triplets.emplace_back(i, n_Z-2*nx+i, 1);
         }
         for (int i=0; i<nx; ++i)
         {
-            triplets.emplace_back(i, n_Zc-nx+i, -1);
+            triplets.emplace_back(i, n_Z-nx+i, -1);
         }
         AImI.setFromTriplets(triplets.begin(), triplets.end()); 
 
         Z = ZonoOpt::intersection(*Z, *mBu, AImI);
 
+        RCLCPP_INFO(this->get_logger(), "HERE 11");
+
         // update Z_mN
         if (k == -N)
         {
-            *this->Z_mN = *Z;
+            this->Z_mN.reset(Z->clone());
+            RCLCPP_INFO(this->get_logger(), "HERE 11.5");
         }
 
         // cost
@@ -473,16 +493,22 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
             q_vec.push_back(mRinv_y(i));
         }
 
+        RCLCPP_INFO(this->get_logger(), "HERE 12");
+
         // indexing
         idx_w.emplace_back(std::vector<int>(nx));
         std::iota(idx_w.back().begin(), idx_w.back().end(), idx);
         idx_x.emplace_back(std::vector<int>(nx));
         std::iota(idx_x.back().begin(), idx_x.back().end(), idx + nx);
         idx += 2*nx;
+
+        RCLCPP_INFO(this->get_logger(), "HERE 13");
     }
 
     // set of all possible states at time k=0
     this->Z_0 = ZonoOpt::project_onto_dims(*Z, idx_x.back());
+
+    RCLCPP_INFO(this->get_logger(), "HERE 14");
 
     // cost function matrix / vector
     Eigen::SparseMatrix<double> P (idx, idx);
@@ -493,9 +519,11 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
         q(i) = q_vec[i];
     }
 
+    RCLCPP_INFO(this->get_logger(), "HERE 15");
+
     // solve
-    ZonoOpt::ADMM_solution<double> sol;
-    ZonoOpt::ADMM_settings<double> settings; // default for now except for max time
+    ZonoOpt::OptSolution sol;
+    ZonoOpt::OptSettings settings; // default for now except for max time
     settings.t_max = this->loop_time - std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::high_resolution_clock::now() - start_time).count()*1e-6;
     if (settings.t_max < 0)
     {
@@ -504,6 +532,8 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
         this->converged = false;
         return;
     }
+
+    RCLCPP_INFO(this->get_logger(), "HERE 16");
 
     auto xopt = Z->optimize_over(P, q, 0, settings, &sol);
     this->infeasible = sol.infeasible;
@@ -516,6 +546,8 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
         }
     }
     this->converged = sol.converged;
+
+    RCLCPP_INFO(this->get_logger(), "HERE 17");
 }
 
 
