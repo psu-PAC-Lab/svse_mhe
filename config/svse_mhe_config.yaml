@@ -6,7 +6,7 @@
     n_iter_bounding_box: 10 # use bounding box approximation every n_iter_bounding_box iterations
     imu_topic: "/imu_broadcaster/imu"
     odometry_topic: "/rosbot_base_controller/odom"
-    pose_topic: "pose"
+    pose_topic: "/mocap/noisy_pose"
     pose_estimate_topic: "pose_estimate"
     Pinv_mN_diag: [0., 0., 0., 0.]
     state_init:
