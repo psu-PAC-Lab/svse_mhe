@@ -19,10 +19,12 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<int>("n_sides_circle", this->n_sides_circle);
     this->declare_parameter<int>("n_iter_bounding_box", this->n_iter_bounding_box);
     this->declare_parameter<int>("imu_bias_cycles", this->imu_bias_cycles);
+    this->declare_parameter<std::vector<double>>("Pinv_mN_diag", {1.0, 1.0, 1.0, 1.0});  
     this->declare_parameter<std::string>("imu_topic", this->imu_topic);
     this->declare_parameter<std::string>("odometry_topic", this->odometry_topic);
     this->declare_parameter<std::string>("pose_topic", this->pose_topic);
-    this->declare_parameter<std::vector<double>>("Pinv_mN_diag", {1.0, 1.0, 1.0, 1.0});    
+    this->declare_parameter<std::string>("svse_topic", this->svse_topic);
+    this->declare_parameter<std::string>("mhe_topic", this->mhe_topic);
     this->declare_parameter<double>("state_init.psi", this->state_init.psi);
     this->declare_parameter<double>("state_init.e_psi_max", this->state_init.e_psi_max);
     this->declare_parameter<double>("state_limits.x.min", 0.0);
@@ -41,6 +43,8 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->get_parameter("imu_topic", this->imu_topic);
     this->get_parameter("odometry_topic", this->odometry_topic);
     this->get_parameter("pose_topic", this->pose_topic);
+    this->get_parameter("svse_topic", this->svse_topic);
+    this->get_parameter("mhe_topic", this->mhe_topic);
     this->get_parameter("state_init.psi", this->state_init.psi);
     this->get_parameter("state_init.e_psi_max", this->state_init.e_psi_max);
 
@@ -64,6 +68,8 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     RCLCPP_INFO(this->get_logger(), "IMU topic: %s", this->imu_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Odometry topic: %s", this->odometry_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Pose topic: %s", this->pose_topic.c_str());
+    RCLCPP_INFO(this->get_logger(), "SVSE topic: %s", this->svse_topic.c_str());
+    RCLCPP_INFO(this->get_logger(), "MHE topic: %s", this->mhe_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Heading init: %f", this->state_init.psi);
     RCLCPP_INFO(this->get_logger(), "Heading init max error: %f", this->state_init.e_psi_max);
     
@@ -74,6 +80,10 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
         this->odometry_topic, 10, std::bind(&SVSE_MHE_Node::odometry_callback, this, std::placeholders::_1));
     this->pose_sub = this->create_subscription<geometry_msgs::msg::PoseWithCovarianceStamped>(
         this->pose_topic, 10, std::bind(&SVSE_MHE_Node::pose_callback, this, std::placeholders::_1));
+
+    // create publishers
+    this->svse_pub = this->create_publisher<zono_msgs::msg::ConzonoStamped>(this->svse_topic, 10);
+    this->mhe_pub = this->create_publisher<zono_msgs::msg::PointStamped>(this->mhe_topic, 10);
 
     // initialize buffers
     this->acc_buffer.init(this->horizon+1); // buffer size for acceleration measurements

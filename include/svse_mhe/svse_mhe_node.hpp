@@ -17,6 +17,8 @@
 #include "sensor_msgs/msg/imu.hpp"
 #include "nav_msgs/msg/odometry.hpp"
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
+#include "zono_msgs/msg/conzono_stamped.hpp"
+#include "zono_msgs/msg/point_stamped.hpp"
 
 #define zono_float double
 #include "ZonoOpt.hpp"
@@ -93,6 +95,10 @@ class SVSE_MHE_Node : public rclcpp::Node
         void odometry_callback(const nav_msgs::msg::Odometry::SharedPtr msg);
         void pose_callback(const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
 
+        // publishers
+        rclcpp::Publisher<zono_msgs::msg::ConzonoStamped>::SharedPtr svse_pub;
+        rclcpp::Publisher<zono_msgs::msg::PointStamped>::SharedPtr mhe_pub;
+
         // timer
         rclcpp::TimerBase::SharedPtr timer;
         void timer_callback();
@@ -103,6 +109,8 @@ class SVSE_MHE_Node : public rclcpp::Node
         std::string imu_topic = "imu";
         std::string odometry_topic = "odometry";
         std::string pose_topic = "pose";
+        std::string svse_topic = "svse";
+        std::string mhe_topic = "mhe";
         int horizon = 15; // mhe horizon 
         int n_sides_circle = 8; // number of sides for the circle approximation
         int n_iter_bounding_box = 10; // use bounding box approximation every n_iter_bounding_box iterations

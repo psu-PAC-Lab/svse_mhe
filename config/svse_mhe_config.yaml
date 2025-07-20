@@ -8,7 +8,8 @@
     imu_topic: "/imu_broadcaster/imu"
     odometry_topic: "/rosbot_base_controller/odom"
     pose_topic: "/mocap/noisy_pose"
-    pose_estimate_topic: "pose_estimate"
+    svse_topic: "svse"
+    mhe_topic: "mhe"
     Pinv_mN_diag: [0., 0., 0., 0.]
     state_init:
       psi: 0.0 # rad

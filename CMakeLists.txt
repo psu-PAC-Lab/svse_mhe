@@ -13,6 +13,7 @@ find_package(sensor_msgs REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
+find_package(zono_msgs REQUIRED)
 
 # add executable
 add_executable(svse_mhe
@@ -31,6 +32,7 @@ ament_target_dependencies(svse_mhe
   sensor_msgs
   nav_msgs
   geometry_msgs
+  zono_msgs
 )
 
 install(TARGETS svse_mhe
