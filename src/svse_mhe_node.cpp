@@ -222,7 +222,7 @@ void SVSE_MHE_Node::timer_callback()
     // SVSE / MHE core algorithm
     this->svse_mhe(start_time);
 
-    // publish
+    // warnings / errors
     if (this->infeasible)
     {
         RCLCPP_ERROR(this->get_logger(), "MHE is infeasible / SVSE is empty set");
@@ -235,11 +235,12 @@ void SVSE_MHE_Node::timer_callback()
     }
     else
     {
-        RCLCPP_INFO(this->get_logger(), "MHE converged successfully");
+        RCLCPP_DEBUG(this->get_logger(), "MHE converged");
     }
 
-    // TO DO: actually publish result
-    RCLCPP_INFO_STREAM(this->get_logger(), "xhat = " << this->xhat.transpose());
+    // publish SVSE and MHE
+    this->publish_svse();
+    this->publish_mhe();    
 }
 
 // subscriber callbacks
@@ -277,6 +278,36 @@ void SVSE_MHE_Node::pose_callback(const geometry_msgs::msg::PoseWithCovarianceSt
 {
     this->latest_pose_msg = msg;
     RCLCPP_DEBUG(this->get_logger(), "Received Pose data.");
+}
+
+// publishing
+void SVSE_MHE_Node::publish_svse() const
+{
+    zono_msgs::msg::ConzonoStamped svse_msg;
+    svse_msg.header.stamp = this->now();
+    svse_msg.header.frame_id = "world";
+    
+    sparse_matrix_2_msg<double>(this->Z_0->get_G(), svse_msg.conzono.g);
+    vector_2_msg<double>(this->Z_0->get_c(), svse_msg.conzono.c);
+    sparse_matrix_2_msg<double>(this->Z_0->get_A(), svse_msg.conzono.a);
+    vector_2_msg<double>(this->Z_0->get_b(), svse_msg.conzono.b);
+    svse_msg.conzono.zero_one_form = this->Z_0->is_0_1_form();
+
+    this->svse_pub->publish(svse_msg);
+    RCLCPP_DEBUG(this->get_logger(), "Published SVSE.");
+}
+
+void SVSE_MHE_Node::publish_mhe() const
+{
+    zono_msgs::msg::PointStamped mhe_msg;
+    mhe_msg.header.stamp = this->now();
+    mhe_msg.header.frame_id = "world";
+
+    vector_2_msg<double>(this->xhat, mhe_msg.point.c);
+
+    // publish
+    this->mhe_pub->publish(mhe_msg);
+    RCLCPP_DEBUG(this->get_logger(), "Published MHE.");
 }
 
 // core functions

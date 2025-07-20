@@ -99,6 +99,10 @@ class SVSE_MHE_Node : public rclcpp::Node
         rclcpp::Publisher<zono_msgs::msg::ConzonoStamped>::SharedPtr svse_pub;
         rclcpp::Publisher<zono_msgs::msg::PointStamped>::SharedPtr mhe_pub;
 
+        // publish functions
+        void publish_svse() const;
+        void publish_mhe() const;
+
         // timer
         rclcpp::TimerBase::SharedPtr timer;
         void timer_callback();
@@ -152,6 +156,37 @@ class SVSE_MHE_Node : public rclcpp::Node
                 {
                     triplets.push_back(Eigen::Triplet<T>(it.row() + i_offset, it.col() + j_offset, it.value()));
                 }
+            }
+        }
+
+        template <typename T>
+        static void sparse_matrix_2_msg(const Eigen::SparseMatrix<T> &mat, zono_msgs::msg::SparseMatrix &msg)
+        {
+            msg.rows = mat.rows();
+            msg.cols = mat.cols();
+            msg.triplets_rows.clear();
+            msg.triplets_cols.clear();
+            msg.triplets_vals.clear();
+
+            for (int k=0; k<mat.outerSize(); ++k)
+            {
+                for (typename Eigen::SparseMatrix<T>::InnerIterator it(mat, k); it; ++it)
+                {
+                    msg.triplets_rows.push_back(it.row());
+                    msg.triplets_cols.push_back(it.col());
+                    msg.triplets_vals.push_back(it.value());
+                }
+            }
+        }
+
+        template <typename T>
+        static void vector_2_msg(const Eigen::Vector<T, -1>& vec, std::vector<T>& msg)
+        {
+            msg.clear();
+            msg.reserve(vec.size());
+            for (int i = 0; i < vec.size(); ++i)
+            {
+                msg.push_back(vec(i));
             }
         }
         
