@@ -79,6 +79,10 @@ class SVSE_MHE_Node : public rclcpp::Node
         SVSE_MHE_Node();
 
     private:
+        // static member variables
+        static constexpr int nx = 4; // state dimension
+        static constexpr int nu = 2; // input dimension
+
         // subscribers
         rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_sub;
         rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odometry_sub;
@@ -116,7 +120,7 @@ class SVSE_MHE_Node : public rclcpp::Node
         MeasurementBuffer acc_buffer, vel_buffer, pos_buffer;
         ZonoOpt::ZonoPtr Z_mN, Z_0, S;
         Eigen::SparseMatrix<double> A, B, BTBinv, Pinv_mN;
-        Eigen::VectorXd xhat;
+        Eigen::Vector<double, nx> xhat;
 
         // core functions
         void process_measurements();
@@ -142,7 +146,6 @@ class SVSE_MHE_Node : public rclcpp::Node
                 }
             }
         }
-
         
 };
 

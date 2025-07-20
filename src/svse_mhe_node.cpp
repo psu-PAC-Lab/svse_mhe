@@ -83,7 +83,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     // build dynamics matrices
     std::vector<Eigen::Triplet<double>> triplets;
     
-    this->A.resize(4, 4);
+    this->A.resize(nx, nx);
     triplets.emplace_back(0, 0, 1);
     triplets.emplace_back(0, 2, this->loop_time);
     triplets.emplace_back(1, 1, 1);
@@ -93,7 +93,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->A.setFromTriplets(triplets.begin(), triplets.end());
     triplets.clear();
 
-    this->B.resize(4, 2);
+    this->B.resize(nx, nu);
     triplets.emplace_back(0, 0, 0.5 * std::pow(this->loop_time, 2));
     triplets.emplace_back(1, 1, 0.5 * std::pow(this->loop_time, 2));
     triplets.emplace_back(2, 0, this->loop_time);
@@ -106,8 +106,8 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->BTBinv = BTB_inv.sparseView();
 
     // build cost function matrices
-    this->Pinv_mN.resize(4, 4);
-    for (int i = 0; i < 4; ++i)
+    this->Pinv_mN.resize(nx, nx);
+    for (int i = 0; i < nx; ++i)
     {
         triplets.emplace_back(i, i, Pinv_mN_diag[i]);
     }
@@ -123,9 +123,9 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     const double v_tot_max = std::max(std::abs(v_min), std::abs(v_max));
     std::vector<double> x_min_vec = {x_min, y_min, -v_tot_max, -v_tot_max};
     std::vector<double> x_max_vec = {x_max, y_max, v_tot_max, v_tot_max};
-    Eigen::VectorXd x_min_eigen(4);
-    Eigen::VectorXd x_max_eigen(4);
-    for (size_t i = 0; i < 4; ++i)
+    Eigen::VectorXd x_min_eigen(nx);
+    Eigen::VectorXd x_max_eigen(nx);
+    for (size_t i = 0; i < nx; ++i)
     {
         x_min_eigen(i) = x_min_vec[i];
         x_max_eigen(i) = x_max_vec[i];
@@ -353,9 +353,6 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
 {
     // build SVSE / MHE, implementation follows from mhe_example.py in ZonoOpt
 
-    // dimensions
-    constexpr int nx = 4; // state dimension
-
     // number of time steps
     const int N = this->acc_buffer.get_size() - 1; // number of measurements minus one for the initial state
 
@@ -377,7 +374,7 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
     for (int i=0; i<nx; ++i)
         q_vec.push_back(0);
 
-    // normalized circle
+    // approx circle
     auto Z_circle = ZonoOpt::make_regular_zono_2D(1, this->n_sides_circle, true);
     
     // reused matrices
@@ -524,7 +521,6 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
     this->infeasible = sol.infeasible;
     if (!this->infeasible)
     {
-        this->xhat.resize(nx);
         for (int i=0; i<nx; ++i)
         {
             this->xhat(i) = xopt(idx_x.back()[i]);
