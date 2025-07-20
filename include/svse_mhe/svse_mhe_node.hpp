@@ -44,6 +44,7 @@ public:
     {
         this->data.clear();
         this->data.reserve(size);
+        this->size = size;
     }
 
     void push(const Measurement_XY& measurement)

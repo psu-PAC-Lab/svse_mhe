@@ -185,23 +185,29 @@ void SVSE_MHE_Node::timer_callback()
     this->count++;
 
     // process measurements
-    RCLCPP_INFO(this->get_logger(), "Processing measurements...");
     this->process_measurements();
-    RCLCPP_INFO(this->get_logger(), "Measurements processed.");
 
     // compute bounding box if necessary
     if (this->count % this->n_iter_bounding_box == 0)
     {
         // compute bounding box
         RCLCPP_INFO(this->get_logger(), "Computing bounding box approximation...");
-        this->Z_mN = this->Z_mN->bounding_box();
+        
+        try
+        {
+            this->Z_mN = this->Z_mN->bounding_box();
+        }
+        catch (std::exception& e)
+        {
+            RCLCPP_ERROR(this->get_logger(), "Error computing bounding box: %s", e.what());
+            return;
+        }
+
         RCLCPP_INFO_STREAM(this->get_logger(), "Bounding box approximation computed, Z_mN = \n" << *this->Z_mN);
     }
 
     // SVSE / MHE core algorithm
-    RCLCPP_INFO(this->get_logger(), "Running SVSE / MHE...");
     this->svse_mhe(start_time);
-    RCLCPP_INFO(this->get_logger(), "SVSE / MHE completed.");
 
     // publish
     if (this->infeasible)
@@ -343,12 +349,8 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
     std::vector<std::vector<int>> idx_x, idx_w;
     int idx = 0;
 
-    RCLCPP_INFO(this->get_logger(), "HERE 0");
-
     // init conzono
     ZonoOpt::ZonoPtr Z (this->Z_mN->clone()); // clone the initial conzono
-
-    RCLCPP_INFO(this->get_logger(), "HERE 1");
 
     // indexing
     idx_x.emplace_back(std::vector<int>(nx));
@@ -363,8 +365,6 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
 
     // normalized circle
     auto Z_circle = ZonoOpt::make_regular_zono_2D(1, this->n_sides_circle, true);
-
-    RCLCPP_INFO(this->get_logger(), "HERE 2");
     
     // reused matrices
     Eigen::SparseMatrix<double> R_sc (2, 2);
@@ -383,12 +383,8 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
     // loop through time steps to build up conzono and cost
     for (int k=-N; k<0; ++k)
     {
-        RCLCPP_INFO(this->get_logger(), "HERE 3");
-
         // get acceleration
         const auto acc = this->acc_buffer.get_data().at(k + N);
-
-        RCLCPP_INFO(this->get_logger(), "HERE 4");
 
         // control input
         Eigen::VectorXd u_vec(2);
@@ -397,8 +393,6 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
         const ZonoOpt::Point u(u_vec);
         const Eigen::SparseMatrix<double> mB = -this->B;
         auto mBu = ZonoOpt::affine_map(u, mB);
-
-        RCLCPP_INFO(this->get_logger(), "HERE 5");
 
         // process noise bounds and covariance
         R_sc.coeffRef(0, 0) = 2*acc.sigma_x;
@@ -411,8 +405,6 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
         sq_Qu_inv.coeffRef(1, 1) = 1/acc.sigma_y;
         Qinv = sq_Qu_inv.transpose()*this->BTBinv*sq_Qu_inv;
 
-        RCLCPP_INFO(this->get_logger(), "HERE 6");
-
         // get measurements
         const auto vel = this->vel_buffer.get_data().at(k + N + 1);
         const auto pos = this->pos_buffer.get_data().at(k + N + 1);
@@ -422,8 +414,6 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
         y_vec(2) = vel.m_x;
         y_vec(3) = vel.m_y;
         ZonoOpt::Point y(y_vec);
-
-        RCLCPP_INFO(this->get_logger(), "HERE 7");
 
         // measurement noise bounds and covariance
         R_sc.coeffRef(0, 0) = 2*vel.sigma_x;
@@ -441,20 +431,14 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
         Rinv.coeffRef(2, 2) = 1/std::pow(vel.sigma_x, 2);
         Rinv.coeffRef(3, 3) = 1/std::pow(vel.sigma_y, 2);
 
-        RCLCPP_INFO(this->get_logger(), "HERE 8");
-
         // feasible set of states from S and measurement
         const auto mV = ZonoOpt::affine_map(*V, mI);
         const auto y_mV = ZonoOpt::minkowski_sum(y, *mV);
         const auto Sy = ZonoOpt::intersection(*this->S, *y_mV);
 
-        RCLCPP_INFO(this->get_logger(), "HERE 9");
-
         // propagate state and enforce constraints
         Z = ZonoOpt::cartesian_product(*ZonoOpt::cartesian_product(*Z, *W), *Sy);
         const int n_Z = Z->get_n();
-
-        RCLCPP_INFO(this->get_logger(), "HERE 10");
 
         Eigen::SparseMatrix<double> AImI (nx, n_Z); // init
         triplets.clear();
@@ -471,13 +455,10 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
 
         Z = ZonoOpt::intersection(*Z, *mBu, AImI);
 
-        RCLCPP_INFO(this->get_logger(), "HERE 11");
-
         // update Z_mN
         if (k == -N)
         {
-            this->Z_mN.reset(Z->clone());
-            RCLCPP_INFO(this->get_logger(), "HERE 11.5");
+            this->Z_mN = ZonoOpt::project_onto_dims(*Z, idx_x.front());
         }
 
         // cost
@@ -493,22 +474,16 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
             q_vec.push_back(mRinv_y(i));
         }
 
-        RCLCPP_INFO(this->get_logger(), "HERE 12");
-
         // indexing
         idx_w.emplace_back(std::vector<int>(nx));
         std::iota(idx_w.back().begin(), idx_w.back().end(), idx);
         idx_x.emplace_back(std::vector<int>(nx));
         std::iota(idx_x.back().begin(), idx_x.back().end(), idx + nx);
         idx += 2*nx;
-
-        RCLCPP_INFO(this->get_logger(), "HERE 13");
     }
 
     // set of all possible states at time k=0
     this->Z_0 = ZonoOpt::project_onto_dims(*Z, idx_x.back());
-
-    RCLCPP_INFO(this->get_logger(), "HERE 14");
 
     // cost function matrix / vector
     Eigen::SparseMatrix<double> P (idx, idx);
@@ -518,8 +493,6 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
     {
         q(i) = q_vec[i];
     }
-
-    RCLCPP_INFO(this->get_logger(), "HERE 15");
 
     // solve
     ZonoOpt::OptSolution sol;
@@ -533,8 +506,6 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
         return;
     }
 
-    RCLCPP_INFO(this->get_logger(), "HERE 16");
-
     auto xopt = Z->optimize_over(P, q, 0, settings, &sol);
     this->infeasible = sol.infeasible;
     if (!this->infeasible)
@@ -546,8 +517,6 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
         }
     }
     this->converged = sol.converged;
-
-    RCLCPP_INFO(this->get_logger(), "HERE 17");
 }
 
 
