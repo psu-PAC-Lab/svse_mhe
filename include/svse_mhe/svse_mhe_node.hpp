@@ -13,11 +13,13 @@
 #include <vector>
 #include <numeric>
 
-#include "ZonoOpt.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "sensor_msgs/msg/imu.hpp"
 #include "nav_msgs/msg/odometry.hpp"
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
+
+#define zono_float double
+#include "ZonoOpt.hpp"
 
 using namespace std::chrono_literals;
 
@@ -42,6 +44,7 @@ public:
     {
         this->data.clear();
         this->data.reserve(size);
+        this->size = size;
     }
 
     void push(const Measurement_XY& measurement)
@@ -110,8 +113,7 @@ class SVSE_MHE_Node : public rclcpp::Node
         double delta_heading;
         bool first_imu_msg_received = false, first = true, infeasible=false, converged=true;
         MeasurementBuffer acc_buffer, vel_buffer, pos_buffer;
-        ZonoOpt::ZonoPtrD Z_mN, Z_0;
-        std::unique_ptr<ZonoOpt::Zono<double>> S;
+        ZonoOpt::ZonoPtr Z_mN, Z_0, S;
         Eigen::SparseMatrix<double> A, B, BTBinv, Pinv_mN;
         Eigen::VectorXd xhat;
 

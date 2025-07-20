@@ -20,8 +20,8 @@ add_executable(svse_mhe
 )
 target_include_directories(svse_mhe PUBLIC
   include/svse_mhe
-  extern/ZonoOpt/include
-  extern/ZonoOpt/extern/eigen
+  extern/ZonoOpt-dev-internal/include
+  extern/ZonoOpt-dev-internal/extern/eigen
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>
 )
