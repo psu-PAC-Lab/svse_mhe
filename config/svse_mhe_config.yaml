@@ -14,7 +14,7 @@
     Pinv_mN_diag: [0., 0., 0., 0.]
     state_init:
       psi: 0.0 # rad
-      e_psi_max: 0.175 # max error [rad]
+      e_psi_max: 0.35 # max error [rad]
     state_limits:
       x:
         min: 0.0 # m

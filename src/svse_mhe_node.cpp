@@ -337,7 +337,10 @@ void SVSE_MHE_Node::publish_mhe() const
 void SVSE_MHE_Node::process_measurements()
 {
     // get heading
-    double psi = 2 * std::asin(this->latest_imu_msg->orientation.z) - this->delta_heading;
+    double psi = std::atan2(2*(this->latest_imu_msg->orientation.w*this->latest_imu_msg->orientation.z + 
+        this->latest_imu_msg->orientation.x*this->latest_imu_msg->orientation.y), 
+        1 - 2*(std::pow(this->latest_imu_msg->orientation.z, 2) + std::pow(this->latest_imu_msg->orientation.y, 2)))
+        - this->delta_heading;
     if (psi > M_PI)
     {
         psi -= 2 * M_PI;
@@ -353,23 +356,25 @@ void SVSE_MHE_Node::process_measurements()
     // get linear acceleration
     double ax_b = this->latest_imu_msg->linear_acceleration.x - this->ax_bias; // body frame
     double ay_b = this->latest_imu_msg->linear_acceleration.y - this->ay_bias; // body frame
-    double xddot = ax_b * c_psi + ay_b * s_psi  ; // transform to x/y frame
-    double yddot = -ax_b * s_psi + ay_b * c_psi;
+    double xddot = ax_b * c_psi - ay_b * s_psi  ; // transform to x/y frame
+    double yddot = ax_b * s_psi + ay_b * c_psi;
 
     // get linear velocity
     double vx = this->latest_odometry_msg->twist.twist.linear.x;
     double vy = this->latest_odometry_msg->twist.twist.linear.y;    
-    double xdot = vx * c_psi + vy * s_psi;
-    double ydot = -vx * s_psi + vy * c_psi;
+    double xdot = vx * c_psi - vy * s_psi;
+    double ydot = vx * s_psi + vy * c_psi;
 
     // get linear acceleration and velocity covariances (assumed independent)
-    double sigma_ax2 = this->use_empirical_noise ? std::pow(this->sigma_ax, 2) : this->latest_imu_msg->linear_acceleration_covariance[0];
-    double sigma_ay2 = this->use_empirical_noise ? std::pow(this->sigma_ay, 2) : this->latest_imu_msg->linear_acceleration_covariance[4];
-    double sigma_vx2 = this->latest_odometry_msg->twist.covariance[0];
-    double sigma_vy2 = this->latest_odometry_msg->twist.covariance[7];
+    const double fudge_factor = 100; // DEBUGGING
+
+    double sigma_ax2 = fudge_factor*this->use_empirical_noise ? std::pow(this->sigma_ax, 2) : this->latest_imu_msg->linear_acceleration_covariance[0];
+    double sigma_ay2 = fudge_factor*this->use_empirical_noise ? std::pow(this->sigma_ay, 2) : this->latest_imu_msg->linear_acceleration_covariance[4];
+    double sigma_vx2 = fudge_factor*this->latest_odometry_msg->twist.covariance[0];
+    double sigma_vy2 = fudge_factor*this->latest_odometry_msg->twist.covariance[7];
 
     // heading covariance
-    double sigma_psi2 = this->latest_imu_msg->orientation_covariance[8] + std::pow(this->state_init.e_psi_max, 2);
+    double sigma_psi2 = fudge_factor*this->latest_imu_msg->orientation_covariance[8] + std::pow(this->state_init.e_psi_max, 2);
 
     // transform into x/y frame
     double sigma_xddot = std::sqrt(
@@ -407,10 +412,11 @@ void SVSE_MHE_Node::process_measurements()
     });
 
     // logging
-    RCLCPP_DEBUG(this->get_logger(), "Processed measurements: xddot = %f, yddot = %f, xdot = %f, ydot = %f",
+    RCLCPP_INFO(this->get_logger(), "Processed measurements: xddot = %f, yddot = %f, xdot = %f, ydot = %f",
          xddot, yddot, xdot, ydot);
-    RCLCPP_DEBUG(this->get_logger(), "Covariances: sigma_xddot = %f, sigma_yddot = %f, sigma_xdot = %f, sigma_ydot = %f",
+    RCLCPP_INFO(this->get_logger(), "Covariances: sigma_xddot = %f, sigma_yddot = %f, sigma_xdot = %f, sigma_ydot = %f",
                 sigma_xddot, sigma_yddot, sigma_xdot, sigma_ydot);
+    RCLCPP_INFO(this->get_logger(), "Heading: psi = %f [deg], sigma_psi = %f [deg]", psi*180/M_PI, std::sqrt(sigma_psi2)*180/M_PI);
 }
 
 void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_resolution_clock>& start_time)
