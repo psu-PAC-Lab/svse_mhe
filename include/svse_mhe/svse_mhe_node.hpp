@@ -164,17 +164,17 @@ class SVSE_MHE_Node : public rclcpp::Node
         {
             msg.rows = mat.rows();
             msg.cols = mat.cols();
-            msg.triplets_rows.clear();
-            msg.triplets_cols.clear();
-            msg.triplets_vals.clear();
+            msg.triplets.clear();
 
             for (int k=0; k<mat.outerSize(); ++k)
             {
                 for (typename Eigen::SparseMatrix<T>::InnerIterator it(mat, k); it; ++it)
                 {
-                    msg.triplets_rows.push_back(it.row());
-                    msg.triplets_cols.push_back(it.col());
-                    msg.triplets_vals.push_back(it.value());
+                    zono_msgs::msg::Triplet triplet;
+                    triplet.row = it.row();
+                    triplet.col = it.col();
+                    triplet.value = it.value();
+                    msg.triplets.push_back(triplet);
                 }
             }
         }
