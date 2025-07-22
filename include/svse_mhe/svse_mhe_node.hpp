@@ -119,6 +119,7 @@ class SVSE_MHE_Node : public rclcpp::Node
         int n_sides_circle = 8; // number of sides for the circle approximation
         int n_iter_bounding_box = 10; // use bounding box approximation every n_iter_bounding_box iterations
         int imu_bias_cycles = 10; // number of cycles to average IMU bias
+        bool use_empirical_noise = false; // measure IMU noise prior to starting
 
         // fields
         std::shared_ptr<sensor_msgs::msg::Imu> latest_imu_msg;
@@ -133,6 +134,8 @@ class SVSE_MHE_Node : public rclcpp::Node
         ZonoOpt::ZonoPtr Z_mN, Z_0, S;
         Eigen::SparseMatrix<double> A, B, BTBinv, Pinv_mN;
         Eigen::Vector<double, nx> xhat;
+        std::vector<double> ax_meas, ay_meas;
+        double sigma_ax, sigma_ay; // IMU noise parameters
 
         // core functions
         void process_measurements();

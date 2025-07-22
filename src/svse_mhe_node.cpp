@@ -19,6 +19,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<int>("n_sides_circle", this->n_sides_circle);
     this->declare_parameter<int>("n_iter_bounding_box", this->n_iter_bounding_box);
     this->declare_parameter<int>("imu_bias_cycles", this->imu_bias_cycles);
+    this->declare_parameter<bool>("use_empirical_noise", this->use_empirical_noise);
     this->declare_parameter<std::vector<double>>("Pinv_mN_diag", {1.0, 1.0, 1.0, 1.0});  
     this->declare_parameter<std::string>("imu_topic", this->imu_topic);
     this->declare_parameter<std::string>("odometry_topic", this->odometry_topic);
@@ -39,6 +40,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->get_parameter("horizon", this->horizon);
     this->get_parameter("n_sides_circle", this->n_sides_circle);
     this->get_parameter("n_iter_bounding_box", this->n_iter_bounding_box);
+    this->get_parameter("use_empirical_noise", this->use_empirical_noise);
     this->get_parameter("imu_bias_cycles", this->imu_bias_cycles);
     this->get_parameter("imu_topic", this->imu_topic);
     this->get_parameter("odometry_topic", this->odometry_topic);
@@ -64,6 +66,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     RCLCPP_INFO(this->get_logger(), "MHE horizon: %d", this->horizon);
     RCLCPP_INFO(this->get_logger(), "Number of sides for circle approximation: %d", this->n_sides_circle);
     RCLCPP_INFO(this->get_logger(), "Number of iterations for bounding box approximation: %d", this->n_iter_bounding_box);
+    RCLCPP_INFO(this->get_logger(), "Use empirical noise: %s", this->use_empirical_noise ? "true" : "false");
     RCLCPP_INFO(this->get_logger(), "IMU bias cycles: %d", this->imu_bias_cycles);
     RCLCPP_INFO(this->get_logger(), "IMU topic: %s", this->imu_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Odometry topic: %s", this->odometry_topic.c_str());
@@ -253,13 +256,33 @@ void SVSE_MHE_Node::imu_callback(const sensor_msgs::msg::Imu::SharedPtr msg)
         this->ay_bias += msg->linear_acceleration.y;
         this->imu_bias_count++;
         RCLCPP_DEBUG(this->get_logger(), "Accumulating IMU bias, count: %d", this->imu_bias_count);
+
+        // accumulate IMU measurements
+        if (this->use_empirical_noise)
+        {
+            this->ax_meas.push_back(msg->linear_acceleration.x);
+            this->ay_meas.push_back(msg->linear_acceleration.y);
+        }
+
         return;
     }
     else if (!this->imu_bias_corrected)
     {
+        // compute IMU bias
         this->delta_heading = 2 * std::asin(msg->orientation.z) - this->state_init.psi;
         this->ax_bias /= this->imu_bias_cycles;
         this->ay_bias /= this->imu_bias_cycles;
+
+        // compute empirical noise if enabled
+        if (this->use_empirical_noise)
+        {
+            this->sigma_ax = std::sqrt(std::accumulate(this->ax_meas.begin(), this->ax_meas.end(), 0.0, 
+                [this](double sum, double val) { return sum + std::pow(val - this->ax_bias, 2); }) / this->ax_meas.size());
+            this->sigma_ay = std::sqrt(std::accumulate(this->ay_meas.begin(), this->ay_meas.end(), 0.0, 
+                [this](double sum, double val) { return sum + std::pow(val - this->ay_bias, 2); }) / this->ay_meas.size());
+            RCLCPP_INFO(this->get_logger(), "IMU noise standard deviations: ax = %f, ay = %f", this->sigma_ax, this->sigma_ay);
+        }
+
         this->imu_bias_corrected = true;
         RCLCPP_DEBUG(this->get_logger(), "First IMU message received, delta_heading = %f", this->delta_heading);
     }
@@ -340,8 +363,8 @@ void SVSE_MHE_Node::process_measurements()
     double ydot = -vx * s_psi + vy * c_psi;
 
     // get linear acceleration and velocity covariances (assumed independent)
-    double sigma_ax2 = this->latest_imu_msg->linear_acceleration_covariance[0];
-    double sigma_ay2 = this->latest_imu_msg->linear_acceleration_covariance[4];
+    double sigma_ax2 = this->use_empirical_noise ? std::pow(this->sigma_ax, 2) : this->latest_imu_msg->linear_acceleration_covariance[0];
+    double sigma_ay2 = this->use_empirical_noise ? std::pow(this->sigma_ay, 2) : this->latest_imu_msg->linear_acceleration_covariance[4];
     double sigma_vx2 = this->latest_odometry_msg->twist.covariance[0];
     double sigma_vy2 = this->latest_odometry_msg->twist.covariance[7];
 

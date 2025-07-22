@@ -4,7 +4,8 @@
     horizon: 15 # MHE horizon
     n_sides_circle: 8 # number of sides for the circle approximation
     n_iter_bounding_box: 15 # use bounding box approximation every n_iter_bounding_box iterations
-    imu_bias_cycles: 10 # number of cycles to average IMU bias
+    imu_bias_cycles: 100 # number of cycles to average IMU bias, also used for empirical noise measurement if enabled
+    use_empirical_noise: true # measure IMU noise prior to starting
     imu_topic: "/imu_broadcaster/imu"
     odometry_topic: "/rosbot_base_controller/odom"
     pose_topic: "/mocap/noisy_pose"
