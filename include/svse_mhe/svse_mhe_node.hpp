@@ -123,11 +123,10 @@ class SVSE_MHE_Node : public rclcpp::Node
         std::string rl_wheel_name = "rl_wheel_joint"; // rear left wheel name
         std::string rr_wheel_name = "rr_wheel_joint"; // rear right wheel
         std::string wheel_velocity_name = "velocity"; // name of the wheel velocity in dynamic joint states
+        double wheel_velocity_max_error = 0;
         int horizon = 15; // mhe horizon 
         int n_sides_circle = 8; // number of sides for the circle approximation
         int n_iter_bounding_box = 10; // use bounding box approximation every n_iter_bounding_box iterations
-        int imu_bias_cycles = 10; // number of cycles to average IMU bias
-        bool use_empirical_noise = false; // measure IMU noise prior to starting
         double wheel_diam = 1, dist_between_wheels = 1; // wheel diameter and distance between wheels in meters
 
         // fields
@@ -137,8 +136,8 @@ class SVSE_MHE_Node : public rclcpp::Node
 
         // internal variables
         int count = 0, imu_bias_count = 0;
-        double delta_heading=0, ax_bias=0, ay_bias=0;
-        bool imu_bias_corrected = false, first = true, infeasible=false, converged=true;
+        double delta_heading=0;
+        bool first = true, infeasible=false, converged=true;
         MeasurementBuffer acc_buffer, vel_buffer, pos_buffer;
         ZonoOpt::ZonoPtr Z_mN, Z_0, S;
         Eigen::SparseMatrix<double> A, B, BTBinv, Pinv_mN;
@@ -203,6 +202,11 @@ class SVSE_MHE_Node : public rclcpp::Node
             }
         }
         
+        static double quat_2_heading(const geometry_msgs::msg::Quaternion &q)
+        {
+            // convert quaternion to heading
+            return std::atan2(2.0 * (q.z * q.w + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z));
+        }
 };
 
 

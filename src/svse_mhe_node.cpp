@@ -30,6 +30,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<std::string>("wheel_names.rl", this->rl_wheel_name);
     this->declare_parameter<std::string>("wheel_names.rr", this->rr_wheel_name);
     this->declare_parameter<std::string>("wheel_velocity_name", this->wheel_velocity_name);
+    this->declare_parameter<double>("wheel_velocity_max_error", this->wheel_velocity_max_error);
     this->declare_parameter<std::string>("pose_topic", this->pose_topic);
     this->declare_parameter<std::string>("svse_topic", this->svse_topic);
     this->declare_parameter<std::string>("mhe_topic", this->mhe_topic);
@@ -60,6 +61,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->get_parameter("wheel_names.rl", this->rl_wheel_name);
     this->get_parameter("wheel_names.rr", this->rr_wheel_name);
     this->get_parameter("wheel_velocity_name", this->wheel_velocity_name);
+    this->get_parameter("wheel_velocity_max_error", this->wheel_velocity_max_error);
     this->get_parameter("pose_topic", this->pose_topic);
     this->get_parameter("svse_topic", this->svse_topic);
     this->get_parameter("mhe_topic", this->mhe_topic);
@@ -94,6 +96,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
                 this->fl_wheel_name.c_str(), this->fr_wheel_name.c_str(),
                 this->rl_wheel_name.c_str(), this->rr_wheel_name.c_str());
     RCLCPP_INFO(this->get_logger(), "Wheel velocity name: %s", this->wheel_velocity_name.c_str());
+    RCLCPP_INFO(this->get_logger(), "Wheel velocity max error: %f", this->wheel_velocity_max_error);
     RCLCPP_INFO(this->get_logger(), "Pose topic: %s", this->pose_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "SVSE topic: %s", this->svse_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "MHE topic: %s", this->mhe_topic.c_str());
@@ -188,9 +191,9 @@ void SVSE_MHE_Node::timer_callback()
     auto start_time = std::chrono::high_resolution_clock::now();
 
     // wait for messages
-    if (!this->latest_imu_msg || !this->latest_odometry_msg || !this->latest_pose_msg)
+    if (!this->latest_imu_msg || !this->latest_wheel_fbk_msg || !this->latest_pose_msg)
     {
-        RCLCPP_WARN(this->get_logger(), "Waiting for IMU, odometry, and position data.");
+        RCLCPP_WARN(this->get_logger(), "Waiting for IMU, wheel feedback, and position data.");
         return;
     }
     else if (this->first)
@@ -275,42 +278,10 @@ void SVSE_MHE_Node::timer_callback()
 // subscriber callbacks
 void SVSE_MHE_Node::imu_callback(const sensor_msgs::msg::Imu::SharedPtr msg)
 {
-    if (!this->imu_bias_corrected && this->imu_bias_count < this->imu_bias_cycles)
+    if (!this->latest_imu_msg)
     {
-        // accumulate IMU bias
-        this->ax_bias += msg->linear_acceleration.x;
-        this->ay_bias += msg->linear_acceleration.y;
-        this->imu_bias_count++;
-        RCLCPP_DEBUG(this->get_logger(), "Accumulating IMU bias, count: %d", this->imu_bias_count);
-
-        // accumulate IMU measurements
-        if (this->use_empirical_noise)
-        {
-            this->ax_meas.push_back(msg->linear_acceleration.x);
-            this->ay_meas.push_back(msg->linear_acceleration.y);
-        }
-
-        return;
-    }
-    else if (!this->imu_bias_corrected)
-    {
-        // compute IMU bias
-        this->delta_heading = 2 * std::asin(msg->orientation.z) - this->state_init.psi;
-        this->ax_bias /= this->imu_bias_cycles;
-        this->ay_bias /= this->imu_bias_cycles;
-
-        // compute empirical noise if enabled
-        if (this->use_empirical_noise)
-        {
-            this->sigma_ax = std::sqrt(std::accumulate(this->ax_meas.begin(), this->ax_meas.end(), 0.0, 
-                [this](double sum, double val) { return sum + std::pow(val - this->ax_bias, 2); }) / this->ax_meas.size());
-            this->sigma_ay = std::sqrt(std::accumulate(this->ay_meas.begin(), this->ay_meas.end(), 0.0, 
-                [this](double sum, double val) { return sum + std::pow(val - this->ay_bias, 2); }) / this->ay_meas.size());
-            RCLCPP_INFO(this->get_logger(), "IMU noise standard deviations: ax = %f, ay = %f", this->sigma_ax, this->sigma_ay);
-        }
-
-        this->imu_bias_corrected = true;
-        RCLCPP_DEBUG(this->get_logger(), "First IMU message received, delta_heading = %f", this->delta_heading);
+        // init heading
+        this->delta_heading = quat_2_heading(msg->orientation) - this->state_init.psi;
     }
 
     this->latest_imu_msg = msg;
@@ -319,9 +290,6 @@ void SVSE_MHE_Node::imu_callback(const sensor_msgs::msg::Imu::SharedPtr msg)
 
 void SVSE_MHE_Node::wheel_fbk_callback(const control_msgs::msg::DynamicJointStates::SharedPtr msg)
 {
-    // store message
-    this->latest_wheel_fbk_msg = msg;
-
     // get indices of wheel feedback
     std::array<std::string, nx> wheel_names = {this->fl_wheel_name, this->fr_wheel_name, this->rl_wheel_name, this->rr_wheel_name};
     std::array<size_t, nx> wheel_indices;
@@ -389,6 +357,9 @@ void SVSE_MHE_Node::wheel_fbk_callback(const control_msgs::msg::DynamicJointStat
     this->vx_b_km1 = vx_b_k;
     this->vx_b_f_km1 = vx_b_f_k;
 
+    // store message
+    this->latest_wheel_fbk_msg = msg;
+
     RCLCPP_DEBUG_STREAM(this->get_logger(), "Wheel feedback received: "
         << "vx_b_k = " << vx_b_k << ", "
         << "w_k = " << w_k << ", "
@@ -436,10 +407,7 @@ void SVSE_MHE_Node::publish_mhe() const
 void SVSE_MHE_Node::process_measurements()
 {
     // get heading
-    double psi = std::atan2(2*(this->latest_imu_msg->orientation.w*this->latest_imu_msg->orientation.z + 
-        this->latest_imu_msg->orientation.x*this->latest_imu_msg->orientation.y), 
-        1 - 2*(std::pow(this->latest_imu_msg->orientation.z, 2) + std::pow(this->latest_imu_msg->orientation.y, 2)))
-        - this->delta_heading;
+    double psi = quat_2_heading(this->latest_imu_msg->orientation) - this->delta_heading; // heading in radians
     if (psi > M_PI)
     {
         psi -= 2 * M_PI;
@@ -449,55 +417,49 @@ void SVSE_MHE_Node::process_measurements()
         psi += 2 * M_PI;
     }
 
-    double s_psi = std::sin(psi);
-    double c_psi = std::cos(psi);
+    const double s_psi = std::sin(psi);
+    const double c_psi = std::cos(psi);
 
     // get linear acceleration
-    double ax_b = this->latest_imu_msg->linear_acceleration.x - this->ax_bias; // body frame
-    double ay_b = this->latest_imu_msg->linear_acceleration.y - this->ay_bias; // body frame
-    double xddot = ax_b * c_psi - ay_b * s_psi  ; // transform to x/y frame
-    double yddot = ax_b * s_psi + ay_b * c_psi;
+    const double xddot = this->ax_b_f_k * c_psi - this->ay_b_f_k * s_psi  ; // transform to x/y frame
+    const double yddot = this->ax_b_f_k * s_psi + this->ay_b_f_k * c_psi;
 
     // get linear velocity
-    double vx = this->latest_odometry_msg->twist.twist.linear.x;
-    double vy = this->latest_odometry_msg->twist.twist.linear.y;    
-    double xdot = vx * c_psi - vy * s_psi;
-    double ydot = vx * s_psi + vy * c_psi;
+    const double xdot = this->vx_b_f_km1 * c_psi;
+    const double ydot = this->vx_b_f_km1 * s_psi;
 
     // get linear acceleration and velocity covariances (assumed independent)
-    const double fudge_factor = 100; // DEBUGGING
-
-    double sigma_ax2 = fudge_factor*this->use_empirical_noise ? std::pow(this->sigma_ax, 2) : this->latest_imu_msg->linear_acceleration_covariance[0];
-    double sigma_ay2 = fudge_factor*this->use_empirical_noise ? std::pow(this->sigma_ay, 2) : this->latest_imu_msg->linear_acceleration_covariance[4];
-    double sigma_vx2 = fudge_factor*this->latest_odometry_msg->twist.covariance[0];
-    double sigma_vy2 = fudge_factor*this->latest_odometry_msg->twist.covariance[7];
+    const double sigma_ax2 = std::pow((this->wheel_velocity_max_error/2)*this->wheel_fbk_freq, 2);
+    const double sigma_ay2 = 2 * std::pow(this->vx_b_f_km1/this->dist_between_wheels, 2) * std::pow(this->wheel_velocity_max_error/2, 2);
+    const double sigma_vx2 = std::pow(this->wheel_velocity_max_error/2, 2);
+    const double sigma_vy2 = 0;
 
     // heading covariance
-    double sigma_psi2 = fudge_factor*this->latest_imu_msg->orientation_covariance[8] + std::pow(this->state_init.e_psi_max, 2);
+    const double sigma_psi2 = this->latest_imu_msg->orientation_covariance[8] + std::pow(this->state_init.e_psi_max, 2);
 
     // transform into x/y frame
     double sigma_xddot = std::sqrt(
         std::pow(c_psi, 2) * sigma_ax2 +
         std::pow(s_psi, 2) * sigma_ay2 +
-        (std::pow(ax_b*s_psi, 2) + std::pow(ay_b*c_psi, 2)) * sigma_psi2
+        (std::pow(this->ax_b_f_k*s_psi, 2) + std::pow(this->ay_b_f_k*c_psi, 2)) * sigma_psi2
     );
 
     double sigma_yddot = std::sqrt(
         std::pow(s_psi, 2) * sigma_ax2 +
         std::pow(c_psi, 2) * sigma_ay2 +
-        (std::pow(ax_b*c_psi, 2) + std::pow(ay_b*s_psi, 2)) * sigma_psi2
+        (std::pow(this->ax_b_f_k*c_psi, 2) + std::pow(this->ay_b_f_k*s_psi, 2)) * sigma_psi2
     );
 
     double sigma_xdot = std::sqrt(
         std::pow(c_psi, 2) * sigma_vx2 +
         std::pow(s_psi, 2) * sigma_vy2 +
-        (std::pow(vx*s_psi, 2) + std::pow(vy*c_psi, 2)) * sigma_psi2
+        std::pow(this->vx_b_f_km1*s_psi, 2) * sigma_psi2
     );
 
     double sigma_ydot = std::sqrt(
         std::pow(s_psi, 2) * sigma_vx2 +
         std::pow(c_psi, 2) * sigma_vy2 +
-        (std::pow(vx*c_psi, 2) + std::pow(vy*s_psi, 2)) * sigma_psi2
+        std::pow(this->vx_b_f_km1*c_psi, 2) * sigma_psi2
     );
 
     // push measurements and covariances to buffers
