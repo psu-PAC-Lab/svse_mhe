@@ -16,7 +16,6 @@
 #include "rclcpp/rclcpp.hpp"
 #include "sensor_msgs/msg/imu.hpp"
 #include "nav_msgs/msg/odometry.hpp"
-#include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 #include "zono_msgs/msg/conzono_stamped.hpp"
 #include "zono_msgs/msg/point_stamped.hpp"
 
@@ -87,13 +86,11 @@ class SVSE_MHE_Node : public rclcpp::Node
 
         // subscribers
         rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_sub;
-        rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odometry_sub;
-        rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr pose_sub;
+        rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr msmt_sub;
 
         // subscriber callbacks
         void imu_callback(const sensor_msgs::msg::Imu::SharedPtr msg);
-        void odometry_callback(const nav_msgs::msg::Odometry::SharedPtr msg);
-        void pose_callback(const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
+        void msmt_callback(const nav_msgs::msg::Odometry::SharedPtr msg);
 
         // publishers
         rclcpp::Publisher<zono_msgs::msg::ConzonoStamped>::SharedPtr svse_pub;
@@ -103,16 +100,11 @@ class SVSE_MHE_Node : public rclcpp::Node
         void publish_svse() const;
         void publish_mhe() const;
 
-        // timer
-        rclcpp::TimerBase::SharedPtr timer;
-        void timer_callback();
-
         // parameters
         double loop_time = 0.1; // default time step in seconds
         StateInit state_init;
         std::string imu_topic = "imu";
-        std::string odometry_topic = "odometry";
-        std::string pose_topic = "pose";
+        std::string msmt_topic = "msmt";
         std::string svse_topic = "svse";
         std::string mhe_topic = "mhe";
         int horizon = 15; // mhe horizon 
@@ -123,8 +115,7 @@ class SVSE_MHE_Node : public rclcpp::Node
 
         // fields
         std::shared_ptr<sensor_msgs::msg::Imu> latest_imu_msg;
-        std::shared_ptr<nav_msgs::msg::Odometry> latest_odometry_msg;
-        std::shared_ptr<geometry_msgs::msg::PoseWithCovarianceStamped> latest_pose_msg;
+        std::shared_ptr<nav_msgs::msg::Odometry> latest_msmt_msg;
 
         // internal variables
         int count = 0, imu_bias_count = 0;
@@ -138,6 +129,7 @@ class SVSE_MHE_Node : public rclcpp::Node
         double sigma_ax, sigma_ay; // IMU noise parameters
 
         // core functions
+        void core();
         void process_measurements();
         void svse_mhe(const std::chrono::time_point<std::chrono::high_resolution_clock>& start_time);
 

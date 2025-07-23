@@ -1,14 +1,14 @@
 /svse_mhe/svse_mhe:
   ros__parameters:
-    loop_time: 0.1
+    loop_time: 0.1 # must be an integer multiple of the IMU frequency
+    n_imu_iter_per_loop: 1 # number of IMU iterations per loop, clocking off IMU
     horizon: 15 # MHE horizon
     n_sides_circle: 8 # number of sides for the circle approximation
     n_iter_bounding_box: 15 # use bounding box approximation every n_iter_bounding_box iterations
     imu_bias_cycles: 100 # number of cycles to average IMU bias, also used for empirical noise measurement if enabled
     use_empirical_noise: true # measure IMU noise prior to starting
     imu_topic: "/imu_broadcaster/imu"
-    odometry_topic: "/rosbot_base_controller/odom"
-    pose_topic: "/mocap/noisy_pose"
+    msmt_topic: "/mocap/noisy_fbk"
     svse_topic: "svse"
     mhe_topic: "mhe"
     Pinv_mN_diag: [0., 0., 0., 0.]

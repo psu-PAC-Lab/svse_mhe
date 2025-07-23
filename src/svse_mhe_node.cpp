@@ -22,8 +22,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<bool>("use_empirical_noise", this->use_empirical_noise);
     this->declare_parameter<std::vector<double>>("Pinv_mN_diag", {1.0, 1.0, 1.0, 1.0});  
     this->declare_parameter<std::string>("imu_topic", this->imu_topic);
-    this->declare_parameter<std::string>("odometry_topic", this->odometry_topic);
-    this->declare_parameter<std::string>("pose_topic", this->pose_topic);
+    this->declare_parameter<std::string>("msmt_topic", this->msmt_topic);
     this->declare_parameter<std::string>("svse_topic", this->svse_topic);
     this->declare_parameter<std::string>("mhe_topic", this->mhe_topic);
     this->declare_parameter<double>("state_init.psi", this->state_init.psi);
@@ -43,8 +42,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->get_parameter("use_empirical_noise", this->use_empirical_noise);
     this->get_parameter("imu_bias_cycles", this->imu_bias_cycles);
     this->get_parameter("imu_topic", this->imu_topic);
-    this->get_parameter("odometry_topic", this->odometry_topic);
-    this->get_parameter("pose_topic", this->pose_topic);
+    this->get_parameter("msmt_topic", this->msmt_topic);
     this->get_parameter("svse_topic", this->svse_topic);
     this->get_parameter("mhe_topic", this->mhe_topic);
     this->get_parameter("state_init.psi", this->state_init.psi);
@@ -69,8 +67,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     RCLCPP_INFO(this->get_logger(), "Use empirical noise: %s", this->use_empirical_noise ? "true" : "false");
     RCLCPP_INFO(this->get_logger(), "IMU bias cycles: %d", this->imu_bias_cycles);
     RCLCPP_INFO(this->get_logger(), "IMU topic: %s", this->imu_topic.c_str());
-    RCLCPP_INFO(this->get_logger(), "Odometry topic: %s", this->odometry_topic.c_str());
-    RCLCPP_INFO(this->get_logger(), "Pose topic: %s", this->pose_topic.c_str());
+    RCLCPP_INFO(this->get_logger(), "Measuremtn topic: %s", this->msmt_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "SVSE topic: %s", this->svse_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "MHE topic: %s", this->mhe_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Heading init: %f", this->state_init.psi);
@@ -79,10 +76,8 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     // create subscribers
     this->imu_sub = this->create_subscription<sensor_msgs::msg::Imu>(
         this->imu_topic, 10, std::bind(&SVSE_MHE_Node::imu_callback, this, std::placeholders::_1));
-    this->odometry_sub = this->create_subscription<nav_msgs::msg::Odometry>(
-        this->odometry_topic, 10, std::bind(&SVSE_MHE_Node::odometry_callback, this, std::placeholders::_1));
-    this->pose_sub = this->create_subscription<geometry_msgs::msg::PoseWithCovarianceStamped>(
-        this->pose_topic, 10, std::bind(&SVSE_MHE_Node::pose_callback, this, std::placeholders::_1));
+    this->msmt_sub = this->create_subscription<nav_msgs::msg::Odometry>(
+        this->odometry_topic, 10, std::bind(&SVSE_MHE_Node::msmt_callback, this, std::placeholders::_1));
 
     // create publishers
     this->svse_pub = this->create_publisher<zono_msgs::msg::ConzonoStamped>(this->svse_topic, 10);
@@ -148,15 +143,12 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     // log
     RCLCPP_INFO_STREAM(this->get_logger(), "Feasible set S: \n" << *this->S);
 
-    // start timer
-    this->timer = this->create_wall_timer(static_cast<std::chrono::duration<double>>(this->loop_time), std::bind(&SVSE_MHE_Node::timer_callback, this));
-
     // logging
     RCLCPP_INFO(this->get_logger(), "svse_mhe node created.");
 }
 
 // timer callback
-void SVSE_MHE_Node::timer_callback()
+void SVSE_MHE_Node::core()
 {
     // start timer
     auto start_time = std::chrono::high_resolution_clock::now();
@@ -165,6 +157,11 @@ void SVSE_MHE_Node::timer_callback()
     if (!this->latest_imu_msg || !this->latest_odometry_msg || !this->latest_pose_msg)
     {
         RCLCPP_WARN(this->get_logger(), "Waiting for IMU, odometry, and position data.");
+        return;
+    }
+    else if (!this->imu_bias_corrected)
+    {
+        RCLCPP_WARN(this->get_logger(), "Waiting for IMU bias correction to complete.");
         return;
     }
     else if (this->first)
@@ -263,8 +260,6 @@ void SVSE_MHE_Node::imu_callback(const sensor_msgs::msg::Imu::SharedPtr msg)
             this->ax_meas.push_back(msg->linear_acceleration.x);
             this->ay_meas.push_back(msg->linear_acceleration.y);
         }
-
-        return;
     }
     else if (!this->imu_bias_corrected)
     {
@@ -287,20 +282,15 @@ void SVSE_MHE_Node::imu_callback(const sensor_msgs::msg::Imu::SharedPtr msg)
         RCLCPP_DEBUG(this->get_logger(), "First IMU message received, delta_heading = %f", this->delta_heading);
     }
 
+    // store message
     this->latest_imu_msg = msg;
     RCLCPP_DEBUG(this->get_logger(), "Received IMU data.");
 }
 
-void SVSE_MHE_Node::odometry_callback(const nav_msgs::msg::Odometry::SharedPtr msg)
+void SVSE_MHE_Node::msmt_callback(const nav_msgs::msg::Odometry::SharedPtr msg)
 {
-    this->latest_odometry_msg = msg;
-    RCLCPP_DEBUG(this->get_logger(), "Received Odometry data.");
-}
-
-void SVSE_MHE_Node::pose_callback(const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg)
-{
-    this->latest_pose_msg = msg;
-    RCLCPP_DEBUG(this->get_logger(), "Received Pose data.");
+    this->latest_msmt_msg = msg;
+    RCLCPP_DEBUG(this->get_logger(), "Received measurement data.");
 }
 
 // publishing
@@ -357,21 +347,13 @@ void SVSE_MHE_Node::process_measurements()
     double ax_b = this->latest_imu_msg->linear_acceleration.x - this->ax_bias; // body frame
     double ay_b = this->latest_imu_msg->linear_acceleration.y - this->ay_bias; // body frame
     double xddot = ax_b * c_psi - ay_b * s_psi  ; // transform to x/y frame
-    double yddot = ax_b * s_psi + ay_b * c_psi;
+    double yddot = ax_b * s_psi + ay_b * c_psi; 
 
-    // get linear velocity
-    double vx = this->latest_odometry_msg->twist.twist.linear.x;
-    double vy = this->latest_odometry_msg->twist.twist.linear.y;    
-    double xdot = vx * c_psi - vy * s_psi;
-    double ydot = vx * s_psi + vy * c_psi;
-
-    // get linear acceleration and velocity covariances (assumed independent)
+    // get linear acceleration covariance (assumed independent)
     const double fudge_factor = 100; // DEBUGGING
 
     double sigma_ax2 = fudge_factor*this->use_empirical_noise ? std::pow(this->sigma_ax, 2) : this->latest_imu_msg->linear_acceleration_covariance[0];
     double sigma_ay2 = fudge_factor*this->use_empirical_noise ? std::pow(this->sigma_ay, 2) : this->latest_imu_msg->linear_acceleration_covariance[4];
-    double sigma_vx2 = fudge_factor*this->latest_odometry_msg->twist.covariance[0];
-    double sigma_vy2 = fudge_factor*this->latest_odometry_msg->twist.covariance[7];
 
     // heading covariance
     double sigma_psi2 = fudge_factor*this->latest_imu_msg->orientation_covariance[8] + std::pow(this->state_init.e_psi_max, 2);
@@ -389,17 +371,8 @@ void SVSE_MHE_Node::process_measurements()
         (std::pow(ax_b*c_psi, 2) + std::pow(ay_b*s_psi, 2)) * sigma_psi2
     );
 
-    double sigma_xdot = std::sqrt(
-        std::pow(c_psi, 2) * sigma_vx2 +
-        std::pow(s_psi, 2) * sigma_vy2 +
-        (std::pow(vx*s_psi, 2) + std::pow(vy*c_psi, 2)) * sigma_psi2
-    );
-
-    double sigma_ydot = std::sqrt(
-        std::pow(s_psi, 2) * sigma_vx2 +
-        std::pow(c_psi, 2) * sigma_vy2 +
-        (std::pow(vx*c_psi, 2) + std::pow(vy*s_psi, 2)) * sigma_psi2
-    );
+    double sigma_xdot = this->latest_msmt_msg->twist.covariance[0];
+    double sigma_ydot = this->latest_msmt_msg->twist.covariance[7];
 
     // push measurements and covariances to buffers
     this->acc_buffer.push({xddot, yddot, sigma_xddot, sigma_yddot});
