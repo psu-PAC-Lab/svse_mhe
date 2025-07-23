@@ -12,6 +12,7 @@
   <depend>nav_msgs</depend>
   <depend>geometry_msgs</depend>
   <depend>zono_msgs</depend>
+  <depend>control_msgs</depend>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 

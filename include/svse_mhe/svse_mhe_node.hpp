@@ -12,13 +12,14 @@
 #include <cmath>
 #include <vector>
 #include <numeric>
+#include <array>
 
 #include "rclcpp/rclcpp.hpp"
 #include "sensor_msgs/msg/imu.hpp"
-#include "nav_msgs/msg/odometry.hpp"
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 #include "zono_msgs/msg/conzono_stamped.hpp"
 #include "zono_msgs/msg/point_stamped.hpp"
+#include "control_msgs/msg/joint_state.hpp"
 
 #define zono_float double
 #include "ZonoOpt.hpp"
@@ -87,12 +88,12 @@ class SVSE_MHE_Node : public rclcpp::Node
 
         // subscribers
         rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_sub;
-        rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odometry_sub;
+        rclcpp::Subscription<control_msgs::msg::DynamicJointStates>::SharedPtr wheel_fbk_sub;
         rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr pose_sub;
 
         // subscriber callbacks
         void imu_callback(const sensor_msgs::msg::Imu::SharedPtr msg);
-        void odometry_callback(const nav_msgs::msg::Odometry::SharedPtr msg);
+        void wheel_fbk_callback(const control_msgs::msg::DynamicJointStates::SharedPtr msg);
         void pose_callback(const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
 
         // publishers
@@ -111,19 +112,27 @@ class SVSE_MHE_Node : public rclcpp::Node
         double loop_time = 0.1; // default time step in seconds
         StateInit state_init;
         std::string imu_topic = "imu";
-        std::string odometry_topic = "odometry";
+        std::string wheel_fbk_topic = "wheel_fbk";
+        double wheel_fbk_freq = 10.0; // frequency of wheel feedback messages [Hz]
+        double wheel_fbk_filter_time_const = 0.01; // [sec]
         std::string pose_topic = "pose";
         std::string svse_topic = "svse";
         std::string mhe_topic = "mhe";
+        std::string fl_wheel_name = "fl_wheel_joint"; // front left wheel name
+        std::string fr_wheel_name = "fr_wheel_joint"; // front right wheel
+        std::string rl_wheel_name = "rl_wheel_joint"; // rear left wheel name
+        std::string rr_wheel_name = "rr_wheel_joint"; // rear right wheel
+        std::string wheel_velocity_name = "velocity"; // name of the wheel velocity in dynamic joint states
         int horizon = 15; // mhe horizon 
         int n_sides_circle = 8; // number of sides for the circle approximation
         int n_iter_bounding_box = 10; // use bounding box approximation every n_iter_bounding_box iterations
         int imu_bias_cycles = 10; // number of cycles to average IMU bias
         bool use_empirical_noise = false; // measure IMU noise prior to starting
+        double wheel_diam = 1, dist_between_wheels = 1; // wheel diameter and distance between wheels in meters
 
         // fields
         std::shared_ptr<sensor_msgs::msg::Imu> latest_imu_msg;
-        std::shared_ptr<nav_msgs::msg::Odometry> latest_odometry_msg;
+        std::shared_ptr<control_msgs::msg::DynamicJointStates> latest_wheel_fbk_msg;
         std::shared_ptr<geometry_msgs::msg::PoseWithCovarianceStamped> latest_pose_msg;
 
         // internal variables
@@ -136,6 +145,7 @@ class SVSE_MHE_Node : public rclcpp::Node
         Eigen::Vector<double, nx> xhat;
         std::vector<double> ax_meas, ay_meas;
         double sigma_ax, sigma_ay; // IMU noise parameters
+        double vx_b_km1=0, vx_b_f_km1=0, ax_b_f_k=0, ay_b_f_k=0; // wheel velocity and acceleration variables
 
         // core functions
         void process_measurements();
