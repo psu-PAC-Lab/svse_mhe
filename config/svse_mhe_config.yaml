@@ -5,8 +5,8 @@
     n_sides_circle: 8 # number of sides for the circle approximation
     n_iter_bounding_box: 15 # use bounding box approximation every n_iter_bounding_box iterations
     imu_topic: "/imu_broadcaster/imu"
-    wheel_fbk_msg: "/dynamic_joint_states"
-    wheel_fbk_freq: 10.0 # frequency of wheel feedback messages [Hz]
+    wheel_fbk_topic: "/dynamic_joint_states"
+    wheel_fbk_freq: 20.0 # frequency of wheel feedback messages [Hz]
     wheel_fbk_filter_time_const: 0.1 # [sec]
     wheel_names:
       fl: "fl_wheel_joint"
@@ -14,7 +14,9 @@
       rl: "rl_wheel_joint"
       rr: "rr_wheel_joint"
     wheel_velocity_name: "velocity"
-    wheel_velocity_max_error: 0.1 # max error for wheel velocity [m/s]
+    wheel_velocity_max_error: 0.2 # max error for wheel velocity [m/s]
+    velocity_min_uncertainty: 0.01 # m/s
+    acceleration_min_uncertainty: 0.1 # m/s^2
     wheel_diam: 0.084 # m
     dist_between_wheels: 0.233 # m
     pose_topic: "/mocap/noisy_pose"

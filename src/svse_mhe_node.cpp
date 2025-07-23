@@ -29,6 +29,8 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<std::string>("wheel_names.rr", this->rr_wheel_name);
     this->declare_parameter<std::string>("wheel_velocity_name", this->wheel_velocity_name);
     this->declare_parameter<double>("wheel_velocity_max_error", this->wheel_velocity_max_error);
+    this->declare_parameter<double>("velocity_min_uncertainty", this->velocity_min_uncertainty);
+    this->declare_parameter<double>("acceleration_min_uncertainty", this->acceleration_min_uncertainty);
     this->declare_parameter<std::string>("pose_topic", this->pose_topic);
     this->declare_parameter<std::string>("svse_topic", this->svse_topic);
     this->declare_parameter<std::string>("mhe_topic", this->mhe_topic);
@@ -58,6 +60,8 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->get_parameter("wheel_names.rr", this->rr_wheel_name);
     this->get_parameter("wheel_velocity_name", this->wheel_velocity_name);
     this->get_parameter("wheel_velocity_max_error", this->wheel_velocity_max_error);
+    this->get_parameter("velocity_min_uncertainty", this->velocity_min_uncertainty);
+    this->get_parameter("acceleration_min_uncertainty", this->acceleration_min_uncertainty);
     this->get_parameter("pose_topic", this->pose_topic);
     this->get_parameter("svse_topic", this->svse_topic);
     this->get_parameter("mhe_topic", this->mhe_topic);
@@ -91,6 +95,8 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
                 this->rl_wheel_name.c_str(), this->rr_wheel_name.c_str());
     RCLCPP_INFO(this->get_logger(), "Wheel velocity name: %s", this->wheel_velocity_name.c_str());
     RCLCPP_INFO(this->get_logger(), "Wheel velocity max error: %f", this->wheel_velocity_max_error);
+    RCLCPP_INFO(this->get_logger(), "Velocity min uncertainty: %f", this->velocity_min_uncertainty);
+    RCLCPP_INFO(this->get_logger(), "Acceleration min uncertainty: %f", this->acceleration_min_uncertainty);
     RCLCPP_INFO(this->get_logger(), "Pose topic: %s", this->pose_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "SVSE topic: %s", this->svse_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "MHE topic: %s", this->mhe_topic.c_str());
@@ -312,9 +318,9 @@ void SVSE_MHE_Node::wheel_fbk_callback(const control_msgs::msg::DynamicJointStat
     {
         size_t k; // init
         bool found = false;
-        for (size_t j=0; j<msg->interface_values[i].interface_names.size(); ++j)
+        for (size_t j=0; j<msg->interface_values[wheel_indices[i]].interface_names.size(); ++j)
         {
-            if (msg->interface_values[i].interface_names[j] == this->wheel_velocity_name)
+            if (msg->interface_values[wheel_indices[i]].interface_names[j] == this->wheel_velocity_name)
             {
                 k = j;
                 found = true;
@@ -327,7 +333,7 @@ void SVSE_MHE_Node::wheel_fbk_callback(const control_msgs::msg::DynamicJointStat
             return;
         }
 
-        wheel_velocities[i] = msg->interface_values[i].values[k];
+        wheel_velocities[i] = msg->interface_values[wheel_indices[i]].values[k];
     }
 
     // wheel velocities in m/s
@@ -434,29 +440,29 @@ void SVSE_MHE_Node::process_measurements()
     const double sigma_psi2 = this->latest_imu_msg->orientation_covariance[8] + std::pow(this->state_init.e_psi_max, 2);
 
     // transform into x/y frame
-    double sigma_xddot = std::sqrt(
+    double sigma_xddot = std::max(std::sqrt(
         std::pow(c_psi, 2) * sigma_ax2 +
         std::pow(s_psi, 2) * sigma_ay2 +
         (std::pow(this->ax_b_f_k*s_psi, 2) + std::pow(this->ay_b_f_k*c_psi, 2)) * sigma_psi2
-    );
+    ), this->acceleration_min_uncertainty);
 
-    double sigma_yddot = std::sqrt(
+    double sigma_yddot = std::max(std::sqrt(
         std::pow(s_psi, 2) * sigma_ax2 +
         std::pow(c_psi, 2) * sigma_ay2 +
         (std::pow(this->ax_b_f_k*c_psi, 2) + std::pow(this->ay_b_f_k*s_psi, 2)) * sigma_psi2
-    );
+    ), this->acceleration_min_uncertainty);
 
-    double sigma_xdot = std::sqrt(
+    double sigma_xdot = std::max(std::sqrt(
         std::pow(c_psi, 2) * sigma_vx2 +
         std::pow(s_psi, 2) * sigma_vy2 +
         std::pow(this->vx_b_f_km1*s_psi, 2) * sigma_psi2
-    );
+    ), this->velocity_min_uncertainty);
 
-    double sigma_ydot = std::sqrt(
+    double sigma_ydot = std::max(std::sqrt(
         std::pow(s_psi, 2) * sigma_vx2 +
         std::pow(c_psi, 2) * sigma_vy2 +
         std::pow(this->vx_b_f_km1*c_psi, 2) * sigma_psi2
-    );
+    ), this->velocity_min_uncertainty);
 
     // push measurements and covariances to buffers
     this->acc_buffer.push({xddot, yddot, sigma_xddot, sigma_yddot});
@@ -469,11 +475,11 @@ void SVSE_MHE_Node::process_measurements()
     });
 
     // logging
-    RCLCPP_INFO(this->get_logger(), "Processed measurements: xddot = %f, yddot = %f, xdot = %f, ydot = %f",
+    RCLCPP_DEBUG(this->get_logger(), "Processed measurements: xddot = %f, yddot = %f, xdot = %f, ydot = %f",
          xddot, yddot, xdot, ydot);
-    RCLCPP_INFO(this->get_logger(), "Covariances: sigma_xddot = %f, sigma_yddot = %f, sigma_xdot = %f, sigma_ydot = %f",
+    RCLCPP_DEBUG(this->get_logger(), "Covariances: sigma_xddot = %f, sigma_yddot = %f, sigma_xdot = %f, sigma_ydot = %f",
                 sigma_xddot, sigma_yddot, sigma_xdot, sigma_ydot);
-    RCLCPP_INFO(this->get_logger(), "Heading: psi = %f [deg], sigma_psi = %f [deg]", psi*180/M_PI, std::sqrt(sigma_psi2)*180/M_PI);
+    RCLCPP_DEBUG(this->get_logger(), "Heading: psi = %f [deg], sigma_psi = %f [deg]", psi*180/M_PI, std::sqrt(sigma_psi2)*180/M_PI);
 }
 
 void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_resolution_clock>& start_time)
