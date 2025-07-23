@@ -18,8 +18,6 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<int>("horizon", this->horizon);
     this->declare_parameter<int>("n_sides_circle", this->n_sides_circle);
     this->declare_parameter<int>("n_iter_bounding_box", this->n_iter_bounding_box);
-    this->declare_parameter<int>("imu_bias_cycles", this->imu_bias_cycles);
-    this->declare_parameter<bool>("use_empirical_noise", this->use_empirical_noise);
     this->declare_parameter<std::vector<double>>("Pinv_mN_diag", {1.0, 1.0, 1.0, 1.0});  
     this->declare_parameter<std::string>("imu_topic", this->imu_topic);
     this->declare_parameter<std::string>("wheel_fbk_topic", this->wheel_fbk_topic);
@@ -50,8 +48,6 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->get_parameter("horizon", this->horizon);
     this->get_parameter("n_sides_circle", this->n_sides_circle);
     this->get_parameter("n_iter_bounding_box", this->n_iter_bounding_box);
-    this->get_parameter("use_empirical_noise", this->use_empirical_noise);
-    this->get_parameter("imu_bias_cycles", this->imu_bias_cycles);
     this->get_parameter("imu_topic", this->imu_topic);
     this->get_parameter("wheel_fbk_topic", this->wheel_fbk_topic);
     this->get_parameter("wheel_fbk_freq", this->wheel_fbk_freq);
@@ -86,8 +82,6 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     RCLCPP_INFO(this->get_logger(), "MHE horizon: %d", this->horizon);
     RCLCPP_INFO(this->get_logger(), "Number of sides for circle approximation: %d", this->n_sides_circle);
     RCLCPP_INFO(this->get_logger(), "Number of iterations for bounding box approximation: %d", this->n_iter_bounding_box);
-    RCLCPP_INFO(this->get_logger(), "Use empirical noise: %s", this->use_empirical_noise ? "true" : "false");
-    RCLCPP_INFO(this->get_logger(), "IMU bias cycles: %d", this->imu_bias_cycles);
     RCLCPP_INFO(this->get_logger(), "IMU topic: %s", this->imu_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Wheel feedback topic: %s", this->wheel_fbk_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Wheel feedback frequency: %f Hz", this->wheel_fbk_freq);
@@ -108,7 +102,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     // create subscribers
     this->imu_sub = this->create_subscription<sensor_msgs::msg::Imu>(
         this->imu_topic, 10, std::bind(&SVSE_MHE_Node::imu_callback, this, std::placeholders::_1));
-    this->wheel_fbk_sub = this->create_subscription<control_msgs::msg::DynamicJointStates>(
+    this->wheel_fbk_sub = this->create_subscription<control_msgs::msg::DynamicJointState>(
         this->wheel_fbk_topic, 10, std::bind(&SVSE_MHE_Node::wheel_fbk_callback, this, std::placeholders::_1));
     this->pose_sub = this->create_subscription<geometry_msgs::msg::PoseWithCovarianceStamped>(
         this->pose_topic, 10, std::bind(&SVSE_MHE_Node::pose_callback, this, std::placeholders::_1));
@@ -210,10 +204,10 @@ void SVSE_MHE_Node::timer_callback()
         auto Z_xy = ZonoOpt::affine_map(*Z_circle, R_xy, init_pos);
 
         Eigen::Vector<double, 2> init_vel;
-        init_vel << this->latest_odometry_msg->twist.twist.linear.x, this->latest_odometry_msg->twist.twist.linear.y;
+        init_vel << this->vel_buffer.get_data().back().m_x, this->vel_buffer.get_data().back().m_y;
         Eigen::SparseMatrix<double> R_xy_dot(2, 2);
-        R_xy_dot.insert(0, 0) = 2*std::sqrt(this->latest_odometry_msg->twist.covariance[0]); // vx covariance
-        R_xy_dot.insert(1, 1) = 2*std::sqrt(this->latest_odometry_msg->twist.covariance[7]); // vy covariance
+        R_xy_dot.insert(0, 0) = 2*this->vel_buffer.get_data().back().sigma_x;
+        R_xy_dot.insert(1, 1) = 2*this->vel_buffer.get_data().back().sigma_y;
         auto Z_xy_dot = ZonoOpt::affine_map(*Z_circle, R_xy_dot, init_vel);
 
         this->Z_mN = ZonoOpt::cartesian_product(*Z_xy, *Z_xy_dot);
@@ -288,17 +282,17 @@ void SVSE_MHE_Node::imu_callback(const sensor_msgs::msg::Imu::SharedPtr msg)
     RCLCPP_DEBUG(this->get_logger(), "Received IMU data.");
 }
 
-void SVSE_MHE_Node::wheel_fbk_callback(const control_msgs::msg::DynamicJointStates::SharedPtr msg)
+void SVSE_MHE_Node::wheel_fbk_callback(const control_msgs::msg::DynamicJointState::SharedPtr msg)
 {
     // get indices of wheel feedback
     std::array<std::string, nx> wheel_names = {this->fl_wheel_name, this->fr_wheel_name, this->rl_wheel_name, this->rr_wheel_name};
     std::array<size_t, nx> wheel_indices;
-    for (size_t i = 0; i < this->wheel_names.size(); ++i)
+    for (size_t i = 0; i < wheel_names.size(); ++i)
     {
         bool found = false;
         for (size_t j=0; j<msg->joint_names.size(); ++j)
         {
-            if (msg->joint_names[j] == this->wheel_names[i])
+            if (msg->joint_names[j] == wheel_names[i])
             {
                 wheel_indices[i] = j;
                 found = true;
@@ -307,7 +301,7 @@ void SVSE_MHE_Node::wheel_fbk_callback(const control_msgs::msg::DynamicJointStat
         }
         if (!found)
         {
-            RCLCPP_ERROR(this->get_logger(), "Wheel name %s not found in dynamic joint states.", this->wheel_names[i].c_str());
+            RCLCPP_ERROR(this->get_logger(), "Wheel name %s not found in dynamic joint states.", wheel_names[i].c_str());
             return;
         }
     }
@@ -316,16 +310,18 @@ void SVSE_MHE_Node::wheel_fbk_callback(const control_msgs::msg::DynamicJointStat
     std::array<double, nx> wheel_velocities;
     for (size_t i=0; i<nx; ++i)
     {
-        size_t k = -1; // init
+        size_t k; // init
+        bool found = false;
         for (size_t j=0; j<msg->interface_values[i].interface_names.size(); ++j)
         {
             if (msg->interface_values[i].interface_names[j] == this->wheel_velocity_name)
             {
                 k = j;
+                found = true;
                 break;
             }
         }
-        if (k == -1)
+        if (!found)
         {
             RCLCPP_ERROR(this->get_logger(), "Wheel velocity name %s not found in dynamic joint states.", this->wheel_velocity_name.c_str());
             return;

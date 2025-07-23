@@ -19,7 +19,7 @@
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 #include "zono_msgs/msg/conzono_stamped.hpp"
 #include "zono_msgs/msg/point_stamped.hpp"
-#include "control_msgs/msg/joint_state.hpp"
+#include "control_msgs/msg/dynamic_joint_state.hpp"
 
 #define zono_float double
 #include "ZonoOpt.hpp"
@@ -88,12 +88,12 @@ class SVSE_MHE_Node : public rclcpp::Node
 
         // subscribers
         rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_sub;
-        rclcpp::Subscription<control_msgs::msg::DynamicJointStates>::SharedPtr wheel_fbk_sub;
+        rclcpp::Subscription<control_msgs::msg::DynamicJointState>::SharedPtr wheel_fbk_sub;
         rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr pose_sub;
 
         // subscriber callbacks
         void imu_callback(const sensor_msgs::msg::Imu::SharedPtr msg);
-        void wheel_fbk_callback(const control_msgs::msg::DynamicJointStates::SharedPtr msg);
+        void wheel_fbk_callback(const control_msgs::msg::DynamicJointState::SharedPtr msg);
         void pose_callback(const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
 
         // publishers
@@ -131,7 +131,7 @@ class SVSE_MHE_Node : public rclcpp::Node
 
         // fields
         std::shared_ptr<sensor_msgs::msg::Imu> latest_imu_msg;
-        std::shared_ptr<control_msgs::msg::DynamicJointStates> latest_wheel_fbk_msg;
+        std::shared_ptr<control_msgs::msg::DynamicJointState> latest_wheel_fbk_msg;
         std::shared_ptr<geometry_msgs::msg::PoseWithCovarianceStamped> latest_pose_msg;
 
         // internal variables
