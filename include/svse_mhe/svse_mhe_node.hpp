@@ -104,14 +104,11 @@ class SVSE_MHE_Node : public rclcpp::Node
         void publish_svse() const;
         void publish_mhe() const;
 
-        // timer
-        rclcpp::TimerBase::SharedPtr timer;
-        void timer_callback();
-
         // parameters
-        double loop_time = 0.1; // default time step in seconds
+        int n_wheel_fbk_cycles_per_iteration = 1; // number of wheel feedback cycles per iteration
         StateInit state_init;
         std::string imu_topic = "imu";
+        double imu_fbk_freq = 100.0; // frequency of IMU feedback messages [Hz]
         std::string wheel_fbk_topic = "wheel_fbk";
         double wheel_fbk_freq = 10.0; // frequency of wheel feedback messages [Hz]
         double wheel_fbk_filter_time_const = 0.1; // [sec]
@@ -135,18 +132,18 @@ class SVSE_MHE_Node : public rclcpp::Node
         std::shared_ptr<geometry_msgs::msg::PoseWithCovarianceStamped> latest_pose_msg;
 
         // internal variables
-        int count = 0, imu_bias_count = 0;
-        double delta_heading=0;
+        double loop_time = 0.1; // default time step in seconds
+        int count = 0, wheel_fbk_count = 0; // iteration counts
+        double delta_heading=0; // heading delta
         bool first = true, infeasible=false, converged=true;
         MeasurementBuffer acc_buffer, vel_buffer, pos_buffer;
         ZonoOpt::ZonoPtr Z_mN, Z_0, S;
         Eigen::SparseMatrix<double> A, B, BTBinv, Pinv_mN;
         Eigen::Vector<double, nx> xhat;
-        std::vector<double> ax_meas, ay_meas;
-        double sigma_ax, sigma_ay; // IMU noise parameters
         double vx_b_km1=0, vx_b_f_km1=0, ax_b_f_k=0, ay_b_f_k=0; // wheel velocity and acceleration variables
 
         // core functions
+        void core();
         void process_measurements();
         void svse_mhe(const std::chrono::time_point<std::chrono::high_resolution_clock>& start_time);
 

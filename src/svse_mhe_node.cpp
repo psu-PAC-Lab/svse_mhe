@@ -14,12 +14,13 @@ int main(int argc, char **argv)
 SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
 {
     // declare parameters
-    this->declare_parameter<double>("loop_time", this->loop_time);
+    this->declare_parameter<int>("n_wheel_fbk_cycles_per_iteration", this->n_wheel_fbk_cycles_per_iteration);
     this->declare_parameter<int>("horizon", this->horizon);
     this->declare_parameter<int>("n_sides_circle", this->n_sides_circle);
     this->declare_parameter<int>("n_iter_bounding_box", this->n_iter_bounding_box);
     this->declare_parameter<std::vector<double>>("Pinv_mN_diag", {1.0, 1.0, 1.0, 1.0});  
     this->declare_parameter<std::string>("imu_topic", this->imu_topic);
+    this->declare_parameter<double>("imu_fbk_freq", this->imu_fbk_freq);
     this->declare_parameter<std::string>("wheel_fbk_topic", this->wheel_fbk_topic);
     this->declare_parameter<double>("wheel_fbk_freq", this->wheel_fbk_freq);
     this->declare_parameter<double>("wheel_fbk_filter_time_const", this->wheel_fbk_filter_time_const);
@@ -46,11 +47,12 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<double>("dist_between_wheels", this->dist_between_wheels);
 
     // get parameters
-    this->get_parameter("loop_time", this->loop_time);
+    this->get_parameter("n_wheel_fbk_cycles_per_iteration", this->n_wheel_fbk_cycles_per_iteration);
     this->get_parameter("horizon", this->horizon);
     this->get_parameter("n_sides_circle", this->n_sides_circle);
     this->get_parameter("n_iter_bounding_box", this->n_iter_bounding_box);
     this->get_parameter("imu_topic", this->imu_topic);
+    this->get_parameter("imu_fbk_freq", this->imu_fbk_freq);
     this->get_parameter("wheel_fbk_topic", this->wheel_fbk_topic);
     this->get_parameter("wheel_fbk_freq", this->wheel_fbk_freq);
     this->get_parameter("wheel_fbk_filter_time_const", this->wheel_fbk_filter_time_const);
@@ -81,12 +83,16 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->get_parameter("state_limits.v.min", v_min);
     this->get_parameter("state_limits.v.max", v_max);
 
+    this->loop_time = this->n_wheel_fbk_cycles_per_iteration / this->wheel_fbk_freq; // loop time in seconds
+
     // logging
+    RCLCPP_INFO(this->get_logger(), "Number of wheel fbk cycles per iteration: %d", this->n_wheel_fbk_cycles_per_iteration);
     RCLCPP_INFO(this->get_logger(), "Loop time: %f seconds", this->loop_time);
     RCLCPP_INFO(this->get_logger(), "MHE horizon: %d", this->horizon);
     RCLCPP_INFO(this->get_logger(), "Number of sides for circle approximation: %d", this->n_sides_circle);
     RCLCPP_INFO(this->get_logger(), "Number of iterations for bounding box approximation: %d", this->n_iter_bounding_box);
     RCLCPP_INFO(this->get_logger(), "IMU topic: %s", this->imu_topic.c_str());
+    RCLCPP_INFO(this->get_logger(), "IMU feedback frequency: %f Hz", this->imu_fbk_freq);
     RCLCPP_INFO(this->get_logger(), "Wheel feedback topic: %s", this->wheel_fbk_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Wheel feedback frequency: %f Hz", this->wheel_fbk_freq);
     RCLCPP_INFO(this->get_logger(), "Wheel feedback filter time constant: %f seconds", this->wheel_fbk_filter_time_const);
@@ -177,15 +183,12 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     // log
     RCLCPP_INFO_STREAM(this->get_logger(), "Feasible set S: \n" << *this->S);
 
-    // start timer
-    this->timer = this->create_wall_timer(static_cast<std::chrono::duration<double>>(this->loop_time), std::bind(&SVSE_MHE_Node::timer_callback, this));
-
     // logging
     RCLCPP_INFO(this->get_logger(), "svse_mhe node created.");
 }
 
 // timer callback
-void SVSE_MHE_Node::timer_callback()
+void SVSE_MHE_Node::core()
 {
     // start timer
     auto start_time = std::chrono::high_resolution_clock::now();
@@ -367,6 +370,17 @@ void SVSE_MHE_Node::wheel_fbk_callback(const control_msgs::msg::DynamicJointStat
         << "w_k = " << w_k << ", "
         << "ax_b_f_k = " << this->ax_b_f_k << ", "
         << "ay_b_f_k = " << this->ay_b_f_k);
+
+    // clock off wheel feedback
+    this->wheel_fbk_count++;
+    if (this->wheel_fbk_count >= this->n_wheel_fbk_cycles_per_iteration)
+    {
+        // reset count
+        this->wheel_fbk_count = 0;
+
+        // call core function
+        this->core();
+    }
 }
 
 void SVSE_MHE_Node::pose_callback(const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg)
@@ -437,7 +451,8 @@ void SVSE_MHE_Node::process_measurements()
     const double sigma_vy2 = 0;
 
     // heading covariance
-    const double sigma_psi2 = this->latest_imu_msg->orientation_covariance[8] + std::pow(this->state_init.e_psi_max/2, 2);
+    const double sigma_psi_sampling = this->latest_imu_msg->angular_velocity.z / this->imu_fbk_freq; // estimated uncertainty due to message sampling
+    const double sigma_psi2 = this->latest_imu_msg->orientation_covariance[8] + std::pow(this->state_init.e_psi_max/2, 2) + std::pow(sigma_psi_sampling/2, 2);
 
     // transform into x/y frame
     double sigma_xddot = std::max(std::sqrt(

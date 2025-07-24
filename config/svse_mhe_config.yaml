@@ -1,10 +1,11 @@
 /svse_mhe/svse_mhe:
   ros__parameters:
-    loop_time: 0.1
+    n_wheel_fbk_cycles_per_iteration: 2 # number of wheel feedback cycles per SVSE/MHE iteration (clocking off wheel fbk)
     horizon: 15 # MHE horizon
     n_sides_circle: 8 # number of sides for the circle approximation
     n_iter_bounding_box: 15 # use bounding box approximation every n_iter_bounding_box iterations
     imu_topic: "/imu_broadcaster/imu"
+    imu_fbk_req: 20.0 # frequency of IMU feedback messages [Hz]
     wheel_fbk_topic: "/dynamic_joint_states"
     wheel_fbk_freq: 20.0 # frequency of wheel feedback messages [Hz]
     wheel_fbk_filter_time_const: 0.1 # [sec]
