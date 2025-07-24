@@ -101,8 +101,8 @@ class SVSE_MHE_Node : public rclcpp::Node
         rclcpp::Publisher<zono_msgs::msg::PointStamped>::SharedPtr mhe_pub;
 
         // publish functions
-        void publish_svse() const;
-        void publish_mhe() const;
+        void publish_svse(const std_msgs::msg::Header& header) const;
+        void publish_mhe(const std_msgs::msg::Header& header) const;
 
         // timer
         rclcpp::TimerBase::SharedPtr timer;
