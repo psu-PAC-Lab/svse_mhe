@@ -437,7 +437,7 @@ void SVSE_MHE_Node::process_measurements()
     const double sigma_vy2 = 0;
 
     // heading covariance
-    const double sigma_psi2 = this->latest_imu_msg->orientation_covariance[8] + std::pow(this->state_init.e_psi_max, 2);
+    const double sigma_psi2 = this->latest_imu_msg->orientation_covariance[8] + std::pow(this->state_init.e_psi_max/2, 2);
 
     // transform into x/y frame
     double sigma_xddot = std::max(std::sqrt(
