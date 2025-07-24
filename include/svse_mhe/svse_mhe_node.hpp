@@ -101,8 +101,8 @@ class SVSE_MHE_Node : public rclcpp::Node
         rclcpp::Publisher<zono_msgs::msg::PointStamped>::SharedPtr mhe_pub;
 
         // publish functions
-        void publish_svse() const;
-        void publish_mhe() const;
+        void publish_svse(const std_msgs::msg::Header& header) const;
+        void publish_mhe(const std_msgs::msg::Header& header) const;
 
         // parameters
         int n_wheel_fbk_cycles_per_iteration = 1; // number of wheel feedback cycles per iteration

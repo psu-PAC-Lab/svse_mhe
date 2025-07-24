@@ -193,6 +193,11 @@ void SVSE_MHE_Node::core()
     // start timer
     auto start_time = std::chrono::high_resolution_clock::now();
 
+    // make header
+    std_msgs::msg::Header header;
+    header.stamp = this->now();
+    header.frame_id = "world";
+
     // wait for messages
     if (!this->latest_imu_msg || !this->latest_wheel_fbk_msg || !this->latest_pose_msg)
     {
@@ -274,8 +279,8 @@ void SVSE_MHE_Node::core()
     }
 
     // publish SVSE and MHE
-    this->publish_svse();
-    this->publish_mhe();    
+    this->publish_svse(header);
+    this->publish_mhe(header);    
 }
 
 // subscriber callbacks
@@ -390,11 +395,10 @@ void SVSE_MHE_Node::pose_callback(const geometry_msgs::msg::PoseWithCovarianceSt
 }
 
 // publishing
-void SVSE_MHE_Node::publish_svse() const
+void SVSE_MHE_Node::publish_svse(const std_msgs::msg::Header& header) const
 {
     zono_msgs::msg::ConzonoStamped svse_msg;
-    svse_msg.header.stamp = this->now();
-    svse_msg.header.frame_id = "world";
+    svse_msg.header = header;
     
     sparse_matrix_2_msg<double>(this->Z_0->get_G(), svse_msg.conzono.g);
     vector_2_msg<double>(this->Z_0->get_c(), svse_msg.conzono.c);
@@ -406,11 +410,10 @@ void SVSE_MHE_Node::publish_svse() const
     RCLCPP_DEBUG(this->get_logger(), "Published SVSE.");
 }
 
-void SVSE_MHE_Node::publish_mhe() const
+void SVSE_MHE_Node::publish_mhe(const std_msgs::msg::Header& header) const
 {
     zono_msgs::msg::PointStamped mhe_msg;
-    mhe_msg.header.stamp = this->now();
-    mhe_msg.header.frame_id = "world";
+    mhe_msg.header = header;
 
     vector_2_msg<double>(this->xhat, mhe_msg.point.c);
 
