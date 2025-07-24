@@ -6,7 +6,7 @@
     n_iter_bounding_box: 15 # use bounding box approximation every n_iter_bounding_box iterations
     imu_topic: "/imu_broadcaster/imu"
     wheel_fbk_topic: "/dynamic_joint_states"
-    wheel_fbk_freq: 20.0 # frequency of wheel feedback messages [Hz]
+    wheel_fbk_freq: 425.0 # frequency of wheel feedback messages [Hz]
     wheel_fbk_filter_time_const: 0.1 # [sec]
     wheel_names:
       fl: "fl_wheel_joint"
