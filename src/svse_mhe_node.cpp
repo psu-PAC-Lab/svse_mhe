@@ -18,11 +18,19 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<int>("horizon", this->horizon);
     this->declare_parameter<int>("n_sides_circle", this->n_sides_circle);
     this->declare_parameter<int>("n_iter_bounding_box", this->n_iter_bounding_box);
-    this->declare_parameter<int>("imu_bias_cycles", this->imu_bias_cycles);
-    this->declare_parameter<bool>("use_empirical_noise", this->use_empirical_noise);
     this->declare_parameter<std::vector<double>>("Pinv_mN_diag", {1.0, 1.0, 1.0, 1.0});  
     this->declare_parameter<std::string>("imu_topic", this->imu_topic);
-    this->declare_parameter<std::string>("odometry_topic", this->odometry_topic);
+    this->declare_parameter<std::string>("wheel_fbk_topic", this->wheel_fbk_topic);
+    this->declare_parameter<double>("wheel_fbk_freq", this->wheel_fbk_freq);
+    this->declare_parameter<double>("wheel_fbk_filter_time_const", this->wheel_fbk_filter_time_const);
+    this->declare_parameter<std::string>("wheel_names.fl", this->fl_wheel_name);
+    this->declare_parameter<std::string>("wheel_names.fr", this->fr_wheel_name);
+    this->declare_parameter<std::string>("wheel_names.rl", this->rl_wheel_name);
+    this->declare_parameter<std::string>("wheel_names.rr", this->rr_wheel_name);
+    this->declare_parameter<std::string>("wheel_velocity_name", this->wheel_velocity_name);
+    this->declare_parameter<double>("wheel_velocity_max_error", this->wheel_velocity_max_error);
+    this->declare_parameter<double>("velocity_min_uncertainty", this->velocity_min_uncertainty);
+    this->declare_parameter<double>("acceleration_min_uncertainty", this->acceleration_min_uncertainty);
     this->declare_parameter<std::string>("pose_topic", this->pose_topic);
     this->declare_parameter<std::string>("svse_topic", this->svse_topic);
     this->declare_parameter<std::string>("mhe_topic", this->mhe_topic);
@@ -34,21 +42,33 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<double>("state_limits.y.max", 0.0);
     this->declare_parameter<double>("state_limits.v.min", 0.0);
     this->declare_parameter<double>("state_limits.v.max", 0.0);
+    this->declare_parameter<double>("wheel_diam", this->wheel_diam);
+    this->declare_parameter<double>("dist_between_wheels", this->dist_between_wheels);
 
     // get parameters
     this->get_parameter("loop_time", this->loop_time);
     this->get_parameter("horizon", this->horizon);
     this->get_parameter("n_sides_circle", this->n_sides_circle);
     this->get_parameter("n_iter_bounding_box", this->n_iter_bounding_box);
-    this->get_parameter("use_empirical_noise", this->use_empirical_noise);
-    this->get_parameter("imu_bias_cycles", this->imu_bias_cycles);
     this->get_parameter("imu_topic", this->imu_topic);
-    this->get_parameter("odometry_topic", this->odometry_topic);
+    this->get_parameter("wheel_fbk_topic", this->wheel_fbk_topic);
+    this->get_parameter("wheel_fbk_freq", this->wheel_fbk_freq);
+    this->get_parameter("wheel_fbk_filter_time_const", this->wheel_fbk_filter_time_const);
+    this->get_parameter("wheel_names.fl", this->fl_wheel_name);
+    this->get_parameter("wheel_names.fr", this->fr_wheel_name);
+    this->get_parameter("wheel_names.rl", this->rl_wheel_name);
+    this->get_parameter("wheel_names.rr", this->rr_wheel_name);
+    this->get_parameter("wheel_velocity_name", this->wheel_velocity_name);
+    this->get_parameter("wheel_velocity_max_error", this->wheel_velocity_max_error);
+    this->get_parameter("velocity_min_uncertainty", this->velocity_min_uncertainty);
+    this->get_parameter("acceleration_min_uncertainty", this->acceleration_min_uncertainty);
     this->get_parameter("pose_topic", this->pose_topic);
     this->get_parameter("svse_topic", this->svse_topic);
     this->get_parameter("mhe_topic", this->mhe_topic);
     this->get_parameter("state_init.psi", this->state_init.psi);
     this->get_parameter("state_init.e_psi_max", this->state_init.e_psi_max);
+    this->get_parameter("wheel_diam", this->wheel_diam);
+    this->get_parameter("dist_between_wheels", this->dist_between_wheels);
 
     std::vector<double> Pinv_mN_diag;
     this->get_parameter("Pinv_mN_diag", Pinv_mN_diag);
@@ -66,21 +86,30 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     RCLCPP_INFO(this->get_logger(), "MHE horizon: %d", this->horizon);
     RCLCPP_INFO(this->get_logger(), "Number of sides for circle approximation: %d", this->n_sides_circle);
     RCLCPP_INFO(this->get_logger(), "Number of iterations for bounding box approximation: %d", this->n_iter_bounding_box);
-    RCLCPP_INFO(this->get_logger(), "Use empirical noise: %s", this->use_empirical_noise ? "true" : "false");
-    RCLCPP_INFO(this->get_logger(), "IMU bias cycles: %d", this->imu_bias_cycles);
     RCLCPP_INFO(this->get_logger(), "IMU topic: %s", this->imu_topic.c_str());
-    RCLCPP_INFO(this->get_logger(), "Odometry topic: %s", this->odometry_topic.c_str());
+    RCLCPP_INFO(this->get_logger(), "Wheel feedback topic: %s", this->wheel_fbk_topic.c_str());
+    RCLCPP_INFO(this->get_logger(), "Wheel feedback frequency: %f Hz", this->wheel_fbk_freq);
+    RCLCPP_INFO(this->get_logger(), "Wheel feedback filter time constant: %f seconds", this->wheel_fbk_filter_time_const);
+    RCLCPP_INFO(this->get_logger(), "Wheel names: %s, %s, %s, %s", 
+                this->fl_wheel_name.c_str(), this->fr_wheel_name.c_str(),
+                this->rl_wheel_name.c_str(), this->rr_wheel_name.c_str());
+    RCLCPP_INFO(this->get_logger(), "Wheel velocity name: %s", this->wheel_velocity_name.c_str());
+    RCLCPP_INFO(this->get_logger(), "Wheel velocity max error: %f", this->wheel_velocity_max_error);
+    RCLCPP_INFO(this->get_logger(), "Velocity min uncertainty: %f", this->velocity_min_uncertainty);
+    RCLCPP_INFO(this->get_logger(), "Acceleration min uncertainty: %f", this->acceleration_min_uncertainty);
     RCLCPP_INFO(this->get_logger(), "Pose topic: %s", this->pose_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "SVSE topic: %s", this->svse_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "MHE topic: %s", this->mhe_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Heading init: %f", this->state_init.psi);
     RCLCPP_INFO(this->get_logger(), "Heading init max error: %f", this->state_init.e_psi_max);
+    RCLCPP_INFO(this->get_logger(), "Wheel diameter: %f m", this->wheel_diam);
+    RCLCPP_INFO(this->get_logger(), "Distance between wheels: %f m", this->dist_between_wheels);
     
     // create subscribers
     this->imu_sub = this->create_subscription<sensor_msgs::msg::Imu>(
         this->imu_topic, 10, std::bind(&SVSE_MHE_Node::imu_callback, this, std::placeholders::_1));
-    this->odometry_sub = this->create_subscription<nav_msgs::msg::Odometry>(
-        this->odometry_topic, 10, std::bind(&SVSE_MHE_Node::odometry_callback, this, std::placeholders::_1));
+    this->wheel_fbk_sub = this->create_subscription<control_msgs::msg::DynamicJointState>(
+        this->wheel_fbk_topic, 10, std::bind(&SVSE_MHE_Node::wheel_fbk_callback, this, std::placeholders::_1));
     this->pose_sub = this->create_subscription<geometry_msgs::msg::PoseWithCovarianceStamped>(
         this->pose_topic, 10, std::bind(&SVSE_MHE_Node::pose_callback, this, std::placeholders::_1));
 
@@ -162,9 +191,9 @@ void SVSE_MHE_Node::timer_callback()
     auto start_time = std::chrono::high_resolution_clock::now();
 
     // wait for messages
-    if (!this->latest_imu_msg || !this->latest_odometry_msg || !this->latest_pose_msg)
+    if (!this->latest_imu_msg || !this->latest_wheel_fbk_msg || !this->latest_pose_msg)
     {
-        RCLCPP_WARN(this->get_logger(), "Waiting for IMU, odometry, and position data.");
+        RCLCPP_WARN(this->get_logger(), "Waiting for IMU, wheel feedback, and position data.");
         return;
     }
     else if (this->first)
@@ -181,10 +210,10 @@ void SVSE_MHE_Node::timer_callback()
         auto Z_xy = ZonoOpt::affine_map(*Z_circle, R_xy, init_pos);
 
         Eigen::Vector<double, 2> init_vel;
-        init_vel << this->latest_odometry_msg->twist.twist.linear.x, this->latest_odometry_msg->twist.twist.linear.y;
+        init_vel << this->vel_buffer.get_data().back().m_x, this->vel_buffer.get_data().back().m_y;
         Eigen::SparseMatrix<double> R_xy_dot(2, 2);
-        R_xy_dot.insert(0, 0) = 2*std::sqrt(this->latest_odometry_msg->twist.covariance[0]); // vx covariance
-        R_xy_dot.insert(1, 1) = 2*std::sqrt(this->latest_odometry_msg->twist.covariance[7]); // vy covariance
+        R_xy_dot.insert(0, 0) = 2*this->vel_buffer.get_data().back().sigma_x;
+        R_xy_dot.insert(1, 1) = 2*this->vel_buffer.get_data().back().sigma_y;
         auto Z_xy_dot = ZonoOpt::affine_map(*Z_circle, R_xy_dot, init_vel);
 
         this->Z_mN = ZonoOpt::cartesian_product(*Z_xy, *Z_xy_dot);
@@ -249,52 +278,95 @@ void SVSE_MHE_Node::timer_callback()
 // subscriber callbacks
 void SVSE_MHE_Node::imu_callback(const sensor_msgs::msg::Imu::SharedPtr msg)
 {
-    if (!this->imu_bias_corrected && this->imu_bias_count < this->imu_bias_cycles)
+    if (!this->latest_imu_msg)
     {
-        // accumulate IMU bias
-        this->ax_bias += msg->linear_acceleration.x;
-        this->ay_bias += msg->linear_acceleration.y;
-        this->imu_bias_count++;
-        RCLCPP_DEBUG(this->get_logger(), "Accumulating IMU bias, count: %d", this->imu_bias_count);
-
-        // accumulate IMU measurements
-        if (this->use_empirical_noise)
-        {
-            this->ax_meas.push_back(msg->linear_acceleration.x);
-            this->ay_meas.push_back(msg->linear_acceleration.y);
-        }
-
-        return;
-    }
-    else if (!this->imu_bias_corrected)
-    {
-        // compute IMU bias
-        this->delta_heading = 2 * std::asin(msg->orientation.z) - this->state_init.psi;
-        this->ax_bias /= this->imu_bias_cycles;
-        this->ay_bias /= this->imu_bias_cycles;
-
-        // compute empirical noise if enabled
-        if (this->use_empirical_noise)
-        {
-            this->sigma_ax = std::sqrt(std::accumulate(this->ax_meas.begin(), this->ax_meas.end(), 0.0, 
-                [this](double sum, double val) { return sum + std::pow(val - this->ax_bias, 2); }) / this->ax_meas.size());
-            this->sigma_ay = std::sqrt(std::accumulate(this->ay_meas.begin(), this->ay_meas.end(), 0.0, 
-                [this](double sum, double val) { return sum + std::pow(val - this->ay_bias, 2); }) / this->ay_meas.size());
-            RCLCPP_INFO(this->get_logger(), "IMU noise standard deviations: ax = %f, ay = %f", this->sigma_ax, this->sigma_ay);
-        }
-
-        this->imu_bias_corrected = true;
-        RCLCPP_DEBUG(this->get_logger(), "First IMU message received, delta_heading = %f", this->delta_heading);
+        // init heading
+        this->delta_heading = quat_2_heading(msg->orientation) - this->state_init.psi;
     }
 
     this->latest_imu_msg = msg;
     RCLCPP_DEBUG(this->get_logger(), "Received IMU data.");
 }
 
-void SVSE_MHE_Node::odometry_callback(const nav_msgs::msg::Odometry::SharedPtr msg)
+void SVSE_MHE_Node::wheel_fbk_callback(const control_msgs::msg::DynamicJointState::SharedPtr msg)
 {
-    this->latest_odometry_msg = msg;
-    RCLCPP_DEBUG(this->get_logger(), "Received Odometry data.");
+    // get indices of wheel feedback
+    std::array<std::string, nx> wheel_names = {this->fl_wheel_name, this->fr_wheel_name, this->rl_wheel_name, this->rr_wheel_name};
+    std::array<size_t, nx> wheel_indices;
+    for (size_t i = 0; i < wheel_names.size(); ++i)
+    {
+        bool found = false;
+        for (size_t j=0; j<msg->joint_names.size(); ++j)
+        {
+            if (msg->joint_names[j] == wheel_names[i])
+            {
+                wheel_indices[i] = j;
+                found = true;
+                break;
+            }
+        }
+        if (!found)
+        {
+            RCLCPP_ERROR(this->get_logger(), "Wheel name %s not found in dynamic joint states.", wheel_names[i].c_str());
+            return;
+        }
+    }
+
+    // get instataneous wheel velocities
+    std::array<double, nx> wheel_velocities;
+    for (size_t i=0; i<nx; ++i)
+    {
+        size_t k; // init
+        bool found = false;
+        for (size_t j=0; j<msg->interface_values[wheel_indices[i]].interface_names.size(); ++j)
+        {
+            if (msg->interface_values[wheel_indices[i]].interface_names[j] == this->wheel_velocity_name)
+            {
+                k = j;
+                found = true;
+                break;
+            }
+        }
+        if (!found)
+        {
+            RCLCPP_ERROR(this->get_logger(), "Wheel velocity name %s not found in dynamic joint states.", this->wheel_velocity_name.c_str());
+            return;
+        }
+
+        wheel_velocities[i] = msg->interface_values[wheel_indices[i]].values[k];
+    }
+
+    // wheel velocities in m/s
+    const double vr = ((wheel_velocities[0] + wheel_velocities[2]) / 2.0)*(this->wheel_diam / 2.0); // right wheels
+    const double vl = ((wheel_velocities[1] + wheel_velocities[3]) / 2.0)*(this->wheel_diam / 2.0); // left wheels
+
+    // total linear velocity
+    const double vx_b_k = (vr + vl) / 2.0; // average of right and left wheels
+
+    // rotational velocity
+    const double w_k = (vr - vl) / this->dist_between_wheels; 
+    
+    // filter wheel velocities
+    const double tau_f = this->wheel_fbk_filter_time_const;
+    const double dt = 1/this->wheel_fbk_freq;
+    const double vx_b_f_k = (1/(2*tau_f + dt))*((2*tau_f-dt)*this->vx_b_f_km1 + dt*(vx_b_k + this->vx_b_km1));
+
+    // differentiate wheel velocities
+    this->ax_b_f_k = (vx_b_f_k - this->vx_b_f_km1) / dt; // filtered body frame acceleration in x direction
+    this->ay_b_f_k = w_k * vx_b_f_k; // filtered body frame acceleration in y direction
+
+    // increment
+    this->vx_b_km1 = vx_b_k;
+    this->vx_b_f_km1 = vx_b_f_k;
+
+    // store message
+    this->latest_wheel_fbk_msg = msg;
+
+    RCLCPP_DEBUG_STREAM(this->get_logger(), "Wheel feedback received: "
+        << "vx_b_k = " << vx_b_k << ", "
+        << "w_k = " << w_k << ", "
+        << "ax_b_f_k = " << this->ax_b_f_k << ", "
+        << "ay_b_f_k = " << this->ay_b_f_k);
 }
 
 void SVSE_MHE_Node::pose_callback(const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg)
@@ -337,10 +409,7 @@ void SVSE_MHE_Node::publish_mhe() const
 void SVSE_MHE_Node::process_measurements()
 {
     // get heading
-    double psi = std::atan2(2*(this->latest_imu_msg->orientation.w*this->latest_imu_msg->orientation.z + 
-        this->latest_imu_msg->orientation.x*this->latest_imu_msg->orientation.y), 
-        1 - 2*(std::pow(this->latest_imu_msg->orientation.z, 2) + std::pow(this->latest_imu_msg->orientation.y, 2)))
-        - this->delta_heading;
+    double psi = quat_2_heading(this->latest_imu_msg->orientation) - this->delta_heading; // heading in radians
     if (psi > M_PI)
     {
         psi -= 2 * M_PI;
@@ -350,56 +419,50 @@ void SVSE_MHE_Node::process_measurements()
         psi += 2 * M_PI;
     }
 
-    double s_psi = std::sin(psi);
-    double c_psi = std::cos(psi);
+    const double s_psi = std::sin(psi);
+    const double c_psi = std::cos(psi);
 
     // get linear acceleration
-    double ax_b = this->latest_imu_msg->linear_acceleration.x - this->ax_bias; // body frame
-    double ay_b = this->latest_imu_msg->linear_acceleration.y - this->ay_bias; // body frame
-    double xddot = ax_b * c_psi - ay_b * s_psi  ; // transform to x/y frame
-    double yddot = ax_b * s_psi + ay_b * c_psi;
+    const double xddot = this->ax_b_f_k * c_psi - this->ay_b_f_k * s_psi  ; // transform to x/y frame
+    const double yddot = this->ax_b_f_k * s_psi + this->ay_b_f_k * c_psi;
 
     // get linear velocity
-    double vx = this->latest_odometry_msg->twist.twist.linear.x;
-    double vy = this->latest_odometry_msg->twist.twist.linear.y;    
-    double xdot = vx * c_psi - vy * s_psi;
-    double ydot = vx * s_psi + vy * c_psi;
+    const double xdot = this->vx_b_f_km1 * c_psi;
+    const double ydot = this->vx_b_f_km1 * s_psi;
 
     // get linear acceleration and velocity covariances (assumed independent)
-    const double fudge_factor = 100; // DEBUGGING
-
-    double sigma_ax2 = fudge_factor*this->use_empirical_noise ? std::pow(this->sigma_ax, 2) : this->latest_imu_msg->linear_acceleration_covariance[0];
-    double sigma_ay2 = fudge_factor*this->use_empirical_noise ? std::pow(this->sigma_ay, 2) : this->latest_imu_msg->linear_acceleration_covariance[4];
-    double sigma_vx2 = fudge_factor*this->latest_odometry_msg->twist.covariance[0];
-    double sigma_vy2 = fudge_factor*this->latest_odometry_msg->twist.covariance[7];
+    const double sigma_ax2 = std::pow((this->wheel_velocity_max_error/2)*this->wheel_fbk_freq, 2);
+    const double sigma_ay2 = 2 * std::pow(this->vx_b_f_km1/this->dist_between_wheels, 2) * std::pow(this->wheel_velocity_max_error/2, 2);
+    const double sigma_vx2 = std::pow(this->wheel_velocity_max_error/2, 2);
+    const double sigma_vy2 = 0;
 
     // heading covariance
-    double sigma_psi2 = fudge_factor*this->latest_imu_msg->orientation_covariance[8] + std::pow(this->state_init.e_psi_max, 2);
+    const double sigma_psi2 = this->latest_imu_msg->orientation_covariance[8] + std::pow(this->state_init.e_psi_max/2, 2);
 
     // transform into x/y frame
-    double sigma_xddot = std::sqrt(
+    double sigma_xddot = std::max(std::sqrt(
         std::pow(c_psi, 2) * sigma_ax2 +
         std::pow(s_psi, 2) * sigma_ay2 +
-        (std::pow(ax_b*s_psi, 2) + std::pow(ay_b*c_psi, 2)) * sigma_psi2
-    );
+        (std::pow(this->ax_b_f_k*s_psi, 2) + std::pow(this->ay_b_f_k*c_psi, 2)) * sigma_psi2
+    ), this->acceleration_min_uncertainty);
 
-    double sigma_yddot = std::sqrt(
+    double sigma_yddot = std::max(std::sqrt(
         std::pow(s_psi, 2) * sigma_ax2 +
         std::pow(c_psi, 2) * sigma_ay2 +
-        (std::pow(ax_b*c_psi, 2) + std::pow(ay_b*s_psi, 2)) * sigma_psi2
-    );
+        (std::pow(this->ax_b_f_k*c_psi, 2) + std::pow(this->ay_b_f_k*s_psi, 2)) * sigma_psi2
+    ), this->acceleration_min_uncertainty);
 
-    double sigma_xdot = std::sqrt(
+    double sigma_xdot = std::max(std::sqrt(
         std::pow(c_psi, 2) * sigma_vx2 +
         std::pow(s_psi, 2) * sigma_vy2 +
-        (std::pow(vx*s_psi, 2) + std::pow(vy*c_psi, 2)) * sigma_psi2
-    );
+        std::pow(this->vx_b_f_km1*s_psi, 2) * sigma_psi2
+    ), this->velocity_min_uncertainty);
 
-    double sigma_ydot = std::sqrt(
+    double sigma_ydot = std::max(std::sqrt(
         std::pow(s_psi, 2) * sigma_vx2 +
         std::pow(c_psi, 2) * sigma_vy2 +
-        (std::pow(vx*c_psi, 2) + std::pow(vy*s_psi, 2)) * sigma_psi2
-    );
+        std::pow(this->vx_b_f_km1*c_psi, 2) * sigma_psi2
+    ), this->velocity_min_uncertainty);
 
     // push measurements and covariances to buffers
     this->acc_buffer.push({xddot, yddot, sigma_xddot, sigma_yddot});
@@ -412,11 +475,11 @@ void SVSE_MHE_Node::process_measurements()
     });
 
     // logging
-    RCLCPP_INFO(this->get_logger(), "Processed measurements: xddot = %f, yddot = %f, xdot = %f, ydot = %f",
+    RCLCPP_DEBUG(this->get_logger(), "Processed measurements: xddot = %f, yddot = %f, xdot = %f, ydot = %f",
          xddot, yddot, xdot, ydot);
-    RCLCPP_INFO(this->get_logger(), "Covariances: sigma_xddot = %f, sigma_yddot = %f, sigma_xdot = %f, sigma_ydot = %f",
+    RCLCPP_DEBUG(this->get_logger(), "Covariances: sigma_xddot = %f, sigma_yddot = %f, sigma_xdot = %f, sigma_ydot = %f",
                 sigma_xddot, sigma_yddot, sigma_xdot, sigma_ydot);
-    RCLCPP_INFO(this->get_logger(), "Heading: psi = %f [deg], sigma_psi = %f [deg]", psi*180/M_PI, std::sqrt(sigma_psi2)*180/M_PI);
+    RCLCPP_DEBUG(this->get_logger(), "Heading: psi = %f [deg], sigma_psi = %f [deg]", psi*180/M_PI, std::sqrt(sigma_psi2)*180/M_PI);
 }
 
 void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_resolution_clock>& start_time)

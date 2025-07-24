@@ -4,10 +4,21 @@
     horizon: 15 # MHE horizon
     n_sides_circle: 8 # number of sides for the circle approximation
     n_iter_bounding_box: 15 # use bounding box approximation every n_iter_bounding_box iterations
-    imu_bias_cycles: 100 # number of cycles to average IMU bias, also used for empirical noise measurement if enabled
-    use_empirical_noise: true # measure IMU noise prior to starting
     imu_topic: "/imu_broadcaster/imu"
-    odometry_topic: "/rosbot_base_controller/odom"
+    wheel_fbk_topic: "/dynamic_joint_states"
+    wheel_fbk_freq: 20.0 # frequency of wheel feedback messages [Hz]
+    wheel_fbk_filter_time_const: 0.1 # [sec]
+    wheel_names:
+      fl: "fl_wheel_joint"
+      fr: "fr_wheel_joint"
+      rl: "rl_wheel_joint"
+      rr: "rr_wheel_joint"
+    wheel_velocity_name: "velocity"
+    wheel_velocity_max_error: 0.2 # max error for wheel velocity [m/s]
+    velocity_min_uncertainty: 0.01 # m/s
+    acceleration_min_uncertainty: 0.1 # m/s^2
+    wheel_diam: 0.084 # m
+    dist_between_wheels: 0.233 # m
     pose_topic: "/mocap/noisy_pose"
     svse_topic: "svse"
     mhe_topic: "mhe"

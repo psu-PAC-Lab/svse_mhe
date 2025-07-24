@@ -11,9 +11,9 @@ find_package(ament_cmake REQUIRED)
 # further dependencies manually.
 find_package(sensor_msgs REQUIRED)
 find_package(rclcpp REQUIRED)
-find_package(nav_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(zono_msgs REQUIRED)
+find_package(control_msgs REQUIRED)
 
 # add executable
 add_executable(svse_mhe
@@ -31,7 +31,7 @@ target_include_directories(svse_mhe PUBLIC
 ament_target_dependencies(svse_mhe
   rclcpp
   sensor_msgs
-  nav_msgs
+  control_msgs
   geometry_msgs
   zono_msgs
 )
