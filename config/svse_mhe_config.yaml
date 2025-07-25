@@ -1,12 +1,14 @@
 /svse_mhe/svse_mhe:
   ros__parameters:
-    loop_time: 0.1
+    use_sim_time: true
+    n_wheel_fbk_cycles_per_iteration: 2 # number of wheel feedback cycles per SVSE/MHE iteration (clocking off wheel fbk)
     horizon: 15 # MHE horizon
     n_sides_circle: 8 # number of sides for the circle approximation
     n_iter_bounding_box: 15 # use bounding box approximation every n_iter_bounding_box iterations
     imu_topic: "/imu_broadcaster/imu"
+    imu_fbk_req: 20.0 # frequency of IMU feedback messages [Hz]
     wheel_fbk_topic: "/dynamic_joint_states"
-    wheel_fbk_freq: 425.0 # frequency of wheel feedback messages [Hz]
+    wheel_fbk_freq: 20.0 # frequency of wheel feedback messages [Hz]
     wheel_fbk_filter_time_const: 0.1 # [sec]
     wheel_names:
       fl: "fl_wheel_joint"
@@ -14,14 +16,15 @@
       rl: "rl_wheel_joint"
       rr: "rr_wheel_joint"
     wheel_velocity_name: "velocity"
-    wheel_velocity_max_error: 0.2 # max error for wheel velocity [m/s]
-    velocity_min_uncertainty: 0.01 # m/s
-    acceleration_min_uncertainty: 0.1 # m/s^2
+    wheel_velocity_max_error: 0.1 # max error for wheel velocity [m/s]
+    wheel_velocity_min_error: 0.01 # m/s
+    acceleration_max_model_error: 1.0 # m/s^2 
     wheel_diam: 0.084 # m
     dist_between_wheels: 0.233 # m
     pose_topic: "/mocap/noisy_pose"
     svse_topic: "svse"
     mhe_topic: "mhe"
+    msmt_logging_topic: "msmt_log"
     Pinv_mN_diag: [0., 0., 0., 0.]
     state_init:
       psi: 0.0 # rad

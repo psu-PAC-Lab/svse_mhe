@@ -99,31 +99,31 @@ class SVSE_MHE_Node : public rclcpp::Node
         // publishers
         rclcpp::Publisher<zono_msgs::msg::ConzonoStamped>::SharedPtr svse_pub;
         rclcpp::Publisher<zono_msgs::msg::PointStamped>::SharedPtr mhe_pub;
+        rclcpp::Publisher<zono_msgs::msg::PointStamped>::SharedPtr msmt_pub;
 
         // publish functions
         void publish_svse(const std_msgs::msg::Header& header) const;
         void publish_mhe(const std_msgs::msg::Header& header) const;
-
-        // timer
-        rclcpp::TimerBase::SharedPtr timer;
-        void timer_callback();
+        void publish_msmt(double vx, double vy, double ax, double ay) const;
 
         // parameters
-        double loop_time = 0.1; // default time step in seconds
+        int n_wheel_fbk_cycles_per_iteration = 1; // number of wheel feedback cycles per iteration
         StateInit state_init;
         std::string imu_topic = "imu";
+        double imu_fbk_freq = 100.0; // frequency of IMU feedback messages [Hz]
         std::string wheel_fbk_topic = "wheel_fbk";
         double wheel_fbk_freq = 10.0; // frequency of wheel feedback messages [Hz]
         double wheel_fbk_filter_time_const = 0.1; // [sec]
         std::string pose_topic = "pose";
         std::string svse_topic = "svse";
         std::string mhe_topic = "mhe";
+        std::string msmt_logging_topic = "msmt"; // topic for publishing measurement messages
         std::string fl_wheel_name = "fl_wheel_joint"; // front left wheel name
         std::string fr_wheel_name = "fr_wheel_joint"; // front right wheel
         std::string rl_wheel_name = "rl_wheel_joint"; // rear left wheel name
         std::string rr_wheel_name = "rr_wheel_joint"; // rear right wheel
         std::string wheel_velocity_name = "velocity"; // name of the wheel velocity in dynamic joint states
-        double wheel_velocity_max_error = 0, velocity_min_uncertainty=0, acceleration_min_uncertainty=0;
+        double wheel_velocity_max_error = 0, wheel_velocity_min_error=0, acceleration_max_model_error=0;
         int horizon = 15; // mhe horizon 
         int n_sides_circle = 8; // number of sides for the circle approximation
         int n_iter_bounding_box = 10; // use bounding box approximation every n_iter_bounding_box iterations
@@ -135,18 +135,18 @@ class SVSE_MHE_Node : public rclcpp::Node
         std::shared_ptr<geometry_msgs::msg::PoseWithCovarianceStamped> latest_pose_msg;
 
         // internal variables
-        int count = 0, imu_bias_count = 0;
-        double delta_heading=0;
+        double loop_time = 0.1; // default time step in seconds
+        int count = 0, wheel_fbk_count = 0; // iteration counts
+        double delta_heading=0; // heading delta
         bool first = true, infeasible=false, converged=true;
         MeasurementBuffer acc_buffer, vel_buffer, pos_buffer;
         ZonoOpt::ZonoPtr Z_mN, Z_0, S;
         Eigen::SparseMatrix<double> A, B, BTBinv, Pinv_mN;
         Eigen::Vector<double, nx> xhat;
-        std::vector<double> ax_meas, ay_meas;
-        double sigma_ax, sigma_ay; // IMU noise parameters
         double vx_b_km1=0, vx_b_f_km1=0, ax_b_f_k=0, ay_b_f_k=0; // wheel velocity and acceleration variables
 
         // core functions
+        void core();
         void process_measurements();
         void svse_mhe(const std::chrono::time_point<std::chrono::high_resolution_clock>& start_time);
 
