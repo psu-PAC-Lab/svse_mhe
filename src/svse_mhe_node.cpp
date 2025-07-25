@@ -35,6 +35,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<std::string>("pose_topic", this->pose_topic);
     this->declare_parameter<std::string>("svse_topic", this->svse_topic);
     this->declare_parameter<std::string>("mhe_topic", this->mhe_topic);
+    this->declare_parameter<std::string>("msmt_logging_topic", this->msmt_logging_topic);
     this->declare_parameter<double>("state_init.psi", this->state_init.psi);
     this->declare_parameter<double>("state_init.e_psi_max", this->state_init.e_psi_max);
     this->declare_parameter<double>("state_limits.x.min", 0.0);
@@ -67,6 +68,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->get_parameter("pose_topic", this->pose_topic);
     this->get_parameter("svse_topic", this->svse_topic);
     this->get_parameter("mhe_topic", this->mhe_topic);
+    this->get_parameter("msmt_logging_topic", this->msmt_logging_topic);
     this->get_parameter("state_init.psi", this->state_init.psi);
     this->get_parameter("state_init.e_psi_max", this->state_init.e_psi_max);
     this->get_parameter("wheel_diam", this->wheel_diam);
@@ -106,6 +108,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     RCLCPP_INFO(this->get_logger(), "Pose topic: %s", this->pose_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "SVSE topic: %s", this->svse_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "MHE topic: %s", this->mhe_topic.c_str());
+    RCLCPP_INFO(this->get_logger(), "Wheel velocity logging topic: %s", this->msmt_logging_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Heading init: %f", this->state_init.psi);
     RCLCPP_INFO(this->get_logger(), "Heading init max error: %f", this->state_init.e_psi_max);
     RCLCPP_INFO(this->get_logger(), "Wheel diameter: %f m", this->wheel_diam);
@@ -122,6 +125,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     // create publishers
     this->svse_pub = this->create_publisher<zono_msgs::msg::ConzonoStamped>(this->svse_topic, 10);
     this->mhe_pub = this->create_publisher<zono_msgs::msg::PointStamped>(this->mhe_topic, 10);
+    this->msmt_pub = this->create_publisher<zono_msgs::msg::PointStamped>(this->msmt_logging_topic, 10);
 
     // initialize buffers
     this->acc_buffer.init(this->horizon+1); // buffer size for acceleration measurements
@@ -422,6 +426,18 @@ void SVSE_MHE_Node::publish_mhe(const std_msgs::msg::Header& header) const
     RCLCPP_DEBUG(this->get_logger(), "Published MHE.");
 }
 
+void SVSE_MHE_Node::publish_msmt(double vx, double vy, double ax, double ay) const
+{
+    zono_msgs::msg::PointStamped msg;
+    msg.header.stamp = this->now();
+    msg.header.frame_id = "world";
+    msg.point.c = {vx, vy, ax, ay};
+
+    this->msmt_pub->publish(msg);
+    RCLCPP_DEBUG(this->get_logger(), "Published measurement: vx = %f, vy = %f, ax = %f, ay = %f",
+                 vx, vy, ax, ay);
+}
+
 // core functions
 void SVSE_MHE_Node::process_measurements()
 {
@@ -491,6 +507,9 @@ void SVSE_MHE_Node::process_measurements()
         std::sqrt(this->latest_pose_msg->pose.covariance[0]),
         std::sqrt(this->latest_pose_msg->pose.covariance[7])
     });
+
+    // publish measurements for logging purposes
+    this->publish_msmt(xdot, ydot, xddot, yddot);
 
     // logging
     RCLCPP_DEBUG(this->get_logger(), "Processed measurements: xddot = %f, yddot = %f, xdot = %f, ydot = %f",

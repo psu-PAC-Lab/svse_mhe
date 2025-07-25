@@ -99,10 +99,12 @@ class SVSE_MHE_Node : public rclcpp::Node
         // publishers
         rclcpp::Publisher<zono_msgs::msg::ConzonoStamped>::SharedPtr svse_pub;
         rclcpp::Publisher<zono_msgs::msg::PointStamped>::SharedPtr mhe_pub;
+        rclcpp::Publisher<zono_msgs::msg::PointStamped>::SharedPtr msmt_pub;
 
         // publish functions
         void publish_svse(const std_msgs::msg::Header& header) const;
         void publish_mhe(const std_msgs::msg::Header& header) const;
+        void publish_msmt(double vx, double vy, double ax, double ay) const;
 
         // parameters
         int n_wheel_fbk_cycles_per_iteration = 1; // number of wheel feedback cycles per iteration
@@ -115,6 +117,7 @@ class SVSE_MHE_Node : public rclcpp::Node
         std::string pose_topic = "pose";
         std::string svse_topic = "svse";
         std::string mhe_topic = "mhe";
+        std::string msmt_logging_topic = "msmt"; // topic for publishing measurement messages
         std::string fl_wheel_name = "fl_wheel_joint"; // front left wheel name
         std::string fr_wheel_name = "fr_wheel_joint"; // front right wheel
         std::string rl_wheel_name = "rl_wheel_joint"; // rear left wheel name
