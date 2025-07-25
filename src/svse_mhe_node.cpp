@@ -30,8 +30,8 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<std::string>("wheel_names.rr", this->rr_wheel_name);
     this->declare_parameter<std::string>("wheel_velocity_name", this->wheel_velocity_name);
     this->declare_parameter<double>("wheel_velocity_max_error", this->wheel_velocity_max_error);
-    this->declare_parameter<double>("velocity_min_uncertainty", this->velocity_min_uncertainty);
-    this->declare_parameter<double>("acceleration_min_uncertainty", this->acceleration_min_uncertainty);
+    this->declare_parameter<double>("wheel_velocity_min_error", this->wheel_velocity_min_error);
+    this->declare_parameter<double>("acceleration_max_model_error", this->acceleration_max_model_error);
     this->declare_parameter<std::string>("pose_topic", this->pose_topic);
     this->declare_parameter<std::string>("svse_topic", this->svse_topic);
     this->declare_parameter<std::string>("mhe_topic", this->mhe_topic);
@@ -62,8 +62,8 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->get_parameter("wheel_names.rr", this->rr_wheel_name);
     this->get_parameter("wheel_velocity_name", this->wheel_velocity_name);
     this->get_parameter("wheel_velocity_max_error", this->wheel_velocity_max_error);
-    this->get_parameter("velocity_min_uncertainty", this->velocity_min_uncertainty);
-    this->get_parameter("acceleration_min_uncertainty", this->acceleration_min_uncertainty);
+    this->get_parameter("wheel_velocity_min_error", this->wheel_velocity_min_error);
+    this->get_parameter("acceleration_max_model_error", this->acceleration_max_model_error);
     this->get_parameter("pose_topic", this->pose_topic);
     this->get_parameter("svse_topic", this->svse_topic);
     this->get_parameter("mhe_topic", this->mhe_topic);
@@ -101,8 +101,8 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
                 this->rl_wheel_name.c_str(), this->rr_wheel_name.c_str());
     RCLCPP_INFO(this->get_logger(), "Wheel velocity name: %s", this->wheel_velocity_name.c_str());
     RCLCPP_INFO(this->get_logger(), "Wheel velocity max error: %f", this->wheel_velocity_max_error);
-    RCLCPP_INFO(this->get_logger(), "Velocity min uncertainty: %f", this->velocity_min_uncertainty);
-    RCLCPP_INFO(this->get_logger(), "Acceleration min uncertainty: %f", this->acceleration_min_uncertainty);
+    RCLCPP_INFO(this->get_logger(), "Velocity min uncertainty: %f", this->wheel_velocity_min_error);
+    RCLCPP_INFO(this->get_logger(), "Acceleration max model error: %f", this->acceleration_max_model_error);
     RCLCPP_INFO(this->get_logger(), "Pose topic: %s", this->pose_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "SVSE topic: %s", this->svse_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "MHE topic: %s", this->mhe_topic.c_str());
@@ -458,29 +458,29 @@ void SVSE_MHE_Node::process_measurements()
     const double sigma_psi2 = this->latest_imu_msg->orientation_covariance[8] + std::pow(this->state_init.e_psi_max/2, 2) + std::pow(sigma_psi_sampling/2, 2);
 
     // transform into x/y frame
-    double sigma_xddot = std::max(std::sqrt(
+    double sigma_xddot = std::sqrt(
         std::pow(c_psi, 2) * sigma_ax2 +
         std::pow(s_psi, 2) * sigma_ay2 +
         (std::pow(this->ax_b_f_k*s_psi, 2) + std::pow(this->ay_b_f_k*c_psi, 2)) * sigma_psi2
-    ), this->acceleration_min_uncertainty);
+    ) + this->acceleration_max_model_error;
 
-    double sigma_yddot = std::max(std::sqrt(
+    double sigma_yddot = std::sqrt(
         std::pow(s_psi, 2) * sigma_ax2 +
         std::pow(c_psi, 2) * sigma_ay2 +
         (std::pow(this->ax_b_f_k*c_psi, 2) + std::pow(this->ay_b_f_k*s_psi, 2)) * sigma_psi2
-    ), this->acceleration_min_uncertainty);
+    ) + this->acceleration_max_model_error;
 
     double sigma_xdot = std::max(std::sqrt(
         std::pow(c_psi, 2) * sigma_vx2 +
         std::pow(s_psi, 2) * sigma_vy2 +
         std::pow(this->vx_b_f_km1*s_psi, 2) * sigma_psi2
-    ), this->velocity_min_uncertainty);
+    ), this->wheel_velocity_min_error);
 
     double sigma_ydot = std::max(std::sqrt(
         std::pow(s_psi, 2) * sigma_vx2 +
         std::pow(c_psi, 2) * sigma_vy2 +
         std::pow(this->vx_b_f_km1*c_psi, 2) * sigma_psi2
-    ), this->velocity_min_uncertainty);
+    ), this->wheel_velocity_min_error);
 
     // push measurements and covariances to buffers
     this->acc_buffer.push({xddot, yddot, sigma_xddot, sigma_yddot});

@@ -120,7 +120,7 @@ class SVSE_MHE_Node : public rclcpp::Node
         std::string rl_wheel_name = "rl_wheel_joint"; // rear left wheel name
         std::string rr_wheel_name = "rr_wheel_joint"; // rear right wheel
         std::string wheel_velocity_name = "velocity"; // name of the wheel velocity in dynamic joint states
-        double wheel_velocity_max_error = 0, velocity_min_uncertainty=0, acceleration_min_uncertainty=0;
+        double wheel_velocity_max_error = 0, wheel_velocity_min_error=0, acceleration_max_model_error=0;
         int horizon = 15; // mhe horizon 
         int n_sides_circle = 8; // number of sides for the circle approximation
         int n_iter_bounding_box = 10; // use bounding box approximation every n_iter_bounding_box iterations
