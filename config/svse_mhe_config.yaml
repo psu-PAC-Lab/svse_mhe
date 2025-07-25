@@ -1,5 +1,6 @@
 /svse_mhe/svse_mhe:
   ros__parameters:
+    use_sim_time: true
     n_wheel_fbk_cycles_per_iteration: 2 # number of wheel feedback cycles per SVSE/MHE iteration (clocking off wheel fbk)
     horizon: 15 # MHE horizon
     n_sides_circle: 8 # number of sides for the circle approximation
