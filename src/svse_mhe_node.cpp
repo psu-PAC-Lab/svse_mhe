@@ -30,7 +30,6 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<std::string>("wheel_names.rr", this->rr_wheel_name);
     this->declare_parameter<std::string>("wheel_velocity_name", this->wheel_velocity_name);
     this->declare_parameter<double>("wheel_velocity_max_error", this->wheel_velocity_max_error);
-    this->declare_parameter<double>("acceleration_max_model_error", this->acceleration_max_model_error);
     this->declare_parameter<std::string>("pose_topic", this->pose_topic);
     this->declare_parameter<std::string>("svse_topic", this->svse_topic);
     this->declare_parameter<std::string>("mhe_topic", this->mhe_topic);
@@ -64,7 +63,6 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->get_parameter("wheel_names.rr", this->rr_wheel_name);
     this->get_parameter("wheel_velocity_name", this->wheel_velocity_name);
     this->get_parameter("wheel_velocity_max_error", this->wheel_velocity_max_error);
-    this->get_parameter("acceleration_max_model_error", this->acceleration_max_model_error);
     this->get_parameter("pose_topic", this->pose_topic);
     this->get_parameter("svse_topic", this->svse_topic);
     this->get_parameter("mhe_topic", this->mhe_topic);
@@ -106,7 +104,6 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
                 this->rl_wheel_name.c_str(), this->rr_wheel_name.c_str());
     RCLCPP_INFO(this->get_logger(), "Wheel velocity name: %s", this->wheel_velocity_name.c_str());
     RCLCPP_INFO(this->get_logger(), "Wheel velocity max error: %f", this->wheel_velocity_max_error);
-    RCLCPP_INFO(this->get_logger(), "Acceleration max model error: %f", this->acceleration_max_model_error);
     RCLCPP_INFO(this->get_logger(), "Pose topic: %s", this->pose_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "SVSE topic: %s", this->svse_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "MHE topic: %s", this->mhe_topic.c_str());
@@ -471,32 +468,59 @@ void SVSE_MHE_Node::process_measurements()
     const double psi_max_error = this->state_init.e_psi_max + 2*std::sqrt(this->latest_imu_msg->orientation_covariance[8]) + (this->omega_max_abs / this->imu_fbk_freq);
     const ZonoOpt::detail::Interval cos_psi_interval = sine_interval(psi, psi_max_error, true);
     const ZonoOpt::detail::Interval sin_psi_interval = sine_interval(psi, psi_max_error, false);
+    const ZonoOpt::detail::Interval e_cos_psi_interval (
+        -(cos_psi_interval.get_y_max() - cos_psi_interval.get_y_min())/2, (cos_psi_interval.get_y_max() - cos_psi_interval.get_y_min())/2
+    );
+    const ZonoOpt::detail::Interval e_sin_psi_interval (
+        -(sin_psi_interval.get_y_max() - sin_psi_interval.get_y_min())/2, (sin_psi_interval.get_y_max() - sin_psi_interval.get_y_min())/2
+    );
+
+
+    /* VELOCITY */
 
     // max errors in velocity
     const ZonoOpt::detail::Interval e_vx_interval (
         -this->wheel_velocity_max_error, this->wheel_velocity_max_error
     );
-    const ZonoOpt::detail::Interval e_vy_interval (0, 0);
+    const ZonoOpt::detail::Interval e_vy_interval (-zono_eps, zono_eps);
 
     // max velocity errors in global frame
-    const ZonoOpt::detail::Interval e_xdot_interval = cos_psi_interval * e_vx_interval - sin_psi_interval * e_vy_interval;
-    const ZonoOpt::detail::Interval e_ydot_interval = sin_psi_interval * e_vx_interval + cos_psi_interval * e_vy_interval;
+    const ZonoOpt::detail::Interval e_xdot_interval = e_cos_psi_interval * e_vx_interval - e_sin_psi_interval * e_vy_interval;
+    const ZonoOpt::detail::Interval e_ydot_interval = e_sin_psi_interval * e_vx_interval + e_cos_psi_interval * e_vy_interval;
     Eigen::Vector2d e_v_min, e_v_max;
     e_v_min << e_xdot_interval.get_y_min(), e_ydot_interval.get_y_min();
     e_v_max << e_xdot_interval.get_y_max(), e_ydot_interval.get_y_max();
-    const auto uncertainty_set_vel = ZonoOpt::interval_2_zono(e_v_min, e_v_max);
+    const auto E_v = ZonoOpt::interval_2_zono(e_v_min, e_v_max);
 
     // get global frame velocity as Point object
-    const Eigen::Vector2d v_b_f_k;
-    v_b_f_k << this->vx_b_f_km1, 0; // body frame velocity
-    const ZonoOpt::Point V_b_k (v_b_f_k);
-    const auto V_w_k = ZonoOpt::affine_map(V_b_k, R_psi);
+    const Eigen::Vector2d v_b_k;
+    v_b_k << this->vx_b_f_km1, 0; // body frame velocity
+    const ZonoOpt::Point P_v_b (v_b_k);
+    const auto P_v_w = ZonoOpt::affine_map(P_v_b, R_psi);
+    const ZonoOpt::Point P_v_w_pt = *dynamic_cast<const ZonoOpt::Point*>(P_v_w.get());
 
-    // body frame velocity uncertainty set
-    // const Eigen::Vector2d  
+    // body frame velocity feasible set
+    const Eigen::Vector2d v_b_min, v_b_max;
+    v_b_min << v_b_k(0) + e_vx_interval.get_y_min(), v_b_k(1) + e_vy_interval.get_y_min();
+    v_b_max << v_b_k(0) + e_vx_interval.get_y_max(), v_b_k(1) + e_vy_interval.get_y_max();
+    const auto Z_v_b = ZonoOpt::interval_2_zono(v_b_min, v_b_max);
 
     // get set of possible velocities given measurement
+    const auto Z_v_w = ZonoOpt::minkowski_sum(*ZonoOpt::affine_map(Z_v_b, R_psi), *E_v);
 
+    // inverse covariance matrix
+    Eigen::SparseMatrix<double> R_v_b (2, 2);
+    R_v_b.insert(0, 0) = std::pow((e_vx_interval.y_max()-e_vx_interval.y_min())/4, 2);
+    R_v_b.insert(1, 1) = 1e-2 * std::pow((e_vy_interval.y_max()-e_vy_interval.y_min())/4, 2); // small, nonzero value for y component to avoid numerical issues
+    R_v_b.makeCompressed();
+
+    Eigen::SparseMatrix<double> Rinv_v_w = (R_psi * R_v_b * R_psi.transpose()).toDense().inverse().sparseView();
+
+    // push to buffer
+    this->vel_buffer.push({P_v_w_pt, Z_v_w, Rinv_v_w});
+
+
+    /* ACCELERATION */
 
     // max errors in acceleration
     const ZonoOpt::detail::Interval e_ax_interval (
@@ -512,54 +536,55 @@ void SVSE_MHE_Node::process_measurements()
     Eigen::Vector2d e_a_min, e_a_max;
     e_a_min << e_xddot_interval.get_y_min(), e_yddot_interval.get_y_min();
     e_a_max << e_xddot_interval.get_y_max(), e_yddot_interval.get_y_max();
-    const auto uncertainty_set_acc = ZonoOpt::interval_2_zono(e_a_min, e_a_max);
+    const auto E_a = ZonoOpt::interval_2_zono(e_a_min, e_a_max);
 
-    // get linear acceleration
-    const double xddot = this->ax_b_f_k * c_psi - this->ay_b_f_k * s_psi  ; // transform to x/y frame
-    const double yddot = this->ax_b_f_k * s_psi + this->ay_b_f_k * c_psi;
+    // get global frame acceleration as Point object
+    const Eigen::Vector2d a_b_k;
+    a_b_k << this->ax_b_f_km1, this->ay_b_f_km1; // body frame acceleration
+    const ZonoOpt::Point P_a_b (a_b_k);
+    const auto P_a_w = ZonoOpt::affine_map(P_a_b, R_psi);
+    const ZonoOpt::Point P_a_w_pt = *dynamic_cast<const ZonoOpt::Point*>(P_a_w.get());
 
-    // get linear velocity
-    const double xdot = this->vx_b_f_km1 * c_psi;
-    const double ydot = this->vx_b_f_km1 * s_psi;
+    // body frame acceleration feasible set
+    const Eigen::Vector2d a_b_min, a_b_max;
+    a_b_min << a_b_k(0) + e_ax_interval.get_y_min(), a_b_k(1) + e_ay_interval.get_y_min();
+    a_b_max << a_b_k(0) + e_ax_interval.get_y_max(), a_b_k(1) + e_ay_interval.get_y_max();
+    const auto Z_a_b = ZonoOpt::interval_2_zono(a_b_min, a_b_max);
 
-    // get linear acceleration and velocity covariances (assumed independent)
-    const double sigma_ax2 = std::pow((this->wheel_velocity_max_error/2)*this->wheel_fbk_freq, 2);
-    const double sigma_ay2 = 2 * std::pow(this->vx_b_f_km1/this->dist_between_wheels, 2) * std::pow(this->wheel_velocity_max_error/2, 2);
-    const double sigma_vx2 = std::pow(this->wheel_velocity_max_error/2, 2);
-    const double sigma_vy2 = 0;
+    // get set of possible accelerations given measurement
+    const auto Z_a_w = ZonoOpt::minkowski_sum(*ZonoOpt::affine_map(Z_a_b, R_psi), *E_a);
 
-    // heading covariance
-    const double sigma_psi_sampling = this->omega_max_abs / this->imu_fbk_freq; // estimated uncertainty due to message sampling
-    const double sigma_psi2 = this->latest_imu_msg->orientation_covariance[8] + std::pow(this->state_init.e_psi_max/2, 2) + std::pow(sigma_psi_sampling/2, 2);
+    // inverse covariance matrix
+    Eigen::SparseMatrix<double> R_a_b (2, 2);
+    R_a_b.insert(0, 0) = std::pow((e_ax_interval.y_max()-e_ax_interval.y_min())/4, 2);
+    R_a_b.insert(1, 1) = 1e-2 * std::pow((e_ay_interval.y_max()-e_ay_interval.y_min())/4, 2); // small value for y component to avoid singularity
+    R_a_b.makeCompressed();
 
-    // transform into x/y frame
-    double sigma_xddot = std::sqrt(
-        std::pow(c_psi, 2) * sigma_ax2 +
-        std::pow(s_psi, 2) * sigma_ay2 +
-        (std::pow(this->ax_b_f_k*s_psi, 2) + std::pow(this->ay_b_f_k*c_psi, 2)) * sigma_psi2
-    ) + this->acceleration_max_model_error;
+    Eigen::SparseMatrix<double> Rinv_a_w = (R_psi * R_a_b * R_psi.transpose()).toDense().inverse().sparseView();
 
-    double sigma_yddot = std::sqrt(
-        std::pow(s_psi, 2) * sigma_ax2 +
-        std::pow(c_psi, 2) * sigma_ay2 +
-        (std::pow(this->ax_b_f_k*c_psi, 2) + std::pow(this->ay_b_f_k*s_psi, 2)) * sigma_psi2
-    ) + this->acceleration_max_model_error;
+    // push to buffer
+    this->acc_buffer.push({P_a_w_pt, Z_a_w, Rinv_a_w});
 
-    double sigma_xdot = std::max(std::sqrt(
-        std::pow(c_psi, 2) * sigma_vx2 +
-        std::pow(s_psi, 2) * sigma_vy2 +
-        std::pow(this->vx_b_f_km1*s_psi, 2) * sigma_psi2
-    ), this->wheel_velocity_min_error);
+    
+    /* POSITION */
 
-    double sigma_ydot = std::max(std::sqrt(
-        std::pow(s_psi, 2) * sigma_vx2 +
-        std::pow(c_psi, 2) * sigma_vy2 +
-        std::pow(this->vx_b_f_km1*c_psi, 2) * sigma_psi2
-    ), this->wheel_velocity_min_error);
+    // position as point
+    Eigen::Vector2d pos_w_k;
+    pos_w_k << this->latest_pose_msg->pose.pose.position.x, this->latest_pose_msg->pose.pose.position.y;
+    const ZonoOpt::Point P_pos_w (pos_w_k);
+
+    // position feasible set
+    const auto Z_circle = ZonoOpt::make_regular_zono_2D(1, this->n_sides_circle, true);
+    Eigen::SparseMatrix<double> R_pos_2sigma (2, 2);
+    R_pos_2sigma.insert(0, 0) = 2*std::sqrt(this->latest_pose_msg->pose.covariance[0]); // x covariance
+    R_pos_2sigma.insert(1, 1) = 2*std::sqrt(this->latest_pose_msg->pose.covariance[7]); // y covariance
+    R_pos_2sigma.makeCompressed();
+    const auto Z_pos_w = ZonoOpt::minkowski_sum(P_pos_w, *ZonoOpt::affine_map(*Z_circle, R_pos_2sigma));
+
+    // PICK UP HERE
+
 
     // push measurements and covariances to buffers
-    this->acc_buffer.push({xddot, yddot, sigma_xddot, sigma_yddot});
-    this->vel_buffer.push({xdot, ydot, sigma_xdot, sigma_ydot});
     this->pos_buffer.push({
         this->latest_pose_msg->pose.pose.position.x,
         this->latest_pose_msg->pose.pose.position.y,
