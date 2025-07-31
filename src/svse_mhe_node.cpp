@@ -30,7 +30,6 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<std::string>("wheel_names.rr", this->rr_wheel_name);
     this->declare_parameter<std::string>("wheel_velocity_name", this->wheel_velocity_name);
     this->declare_parameter<double>("wheel_velocity_max_error", this->wheel_velocity_max_error);
-    this->declare_parameter<double>("wheel_velocity_min_error", this->wheel_velocity_min_error);
     this->declare_parameter<double>("acceleration_max_model_error", this->acceleration_max_model_error);
     this->declare_parameter<std::string>("pose_topic", this->pose_topic);
     this->declare_parameter<std::string>("svse_topic", this->svse_topic);
@@ -44,6 +43,8 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<double>("state_limits.y.max", 0.0);
     this->declare_parameter<double>("state_limits.v.min", 0.0);
     this->declare_parameter<double>("state_limits.v.max", 0.0);
+    this->declare_parameter<double>("state_limits.omega.min", 0.0); // rad/s
+    this->declare_parameter<double>("state_limits.omega.max", 0.0); // rad/s
     this->declare_parameter<double>("wheel_diam", this->wheel_diam);
     this->declare_parameter<double>("dist_between_wheels", this->dist_between_wheels);
 
@@ -63,7 +64,6 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->get_parameter("wheel_names.rr", this->rr_wheel_name);
     this->get_parameter("wheel_velocity_name", this->wheel_velocity_name);
     this->get_parameter("wheel_velocity_max_error", this->wheel_velocity_max_error);
-    this->get_parameter("wheel_velocity_min_error", this->wheel_velocity_min_error);
     this->get_parameter("acceleration_max_model_error", this->acceleration_max_model_error);
     this->get_parameter("pose_topic", this->pose_topic);
     this->get_parameter("svse_topic", this->svse_topic);
@@ -77,15 +77,18 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     std::vector<double> Pinv_mN_diag;
     this->get_parameter("Pinv_mN_diag", Pinv_mN_diag);
 
-    double x_min, x_max, y_min, y_max, v_min, v_max;
+    double x_min, x_max, y_min, y_max, v_min, v_max, omega_min, omega_max;
     this->get_parameter("state_limits.x.min", x_min);
     this->get_parameter("state_limits.x.max", x_max);
     this->get_parameter("state_limits.y.min", y_min);
     this->get_parameter("state_limits.y.max", y_max);
     this->get_parameter("state_limits.v.min", v_min);
     this->get_parameter("state_limits.v.max", v_max);
+    this->get_parameter("state_limits.omega.min", omega_min);
+    this->get_parameter("state_limits.omega.max", omega_max);
 
     this->loop_time = this->n_wheel_fbk_cycles_per_iteration / this->wheel_fbk_freq; // loop time in seconds
+    this->omega_max_abs = std::max(std::abs(omega_min), std::abs(omega_max));
 
     // logging
     RCLCPP_INFO(this->get_logger(), "Number of wheel fbk cycles per iteration: %d", this->n_wheel_fbk_cycles_per_iteration);
@@ -103,7 +106,6 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
                 this->rl_wheel_name.c_str(), this->rr_wheel_name.c_str());
     RCLCPP_INFO(this->get_logger(), "Wheel velocity name: %s", this->wheel_velocity_name.c_str());
     RCLCPP_INFO(this->get_logger(), "Wheel velocity max error: %f", this->wheel_velocity_max_error);
-    RCLCPP_INFO(this->get_logger(), "Velocity min uncertainty: %f", this->wheel_velocity_min_error);
     RCLCPP_INFO(this->get_logger(), "Acceleration max model error: %f", this->acceleration_max_model_error);
     RCLCPP_INFO(this->get_logger(), "Pose topic: %s", this->pose_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "SVSE topic: %s", this->svse_topic.c_str());
@@ -113,7 +115,8 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     RCLCPP_INFO(this->get_logger(), "Heading init max error: %f", this->state_init.e_psi_max);
     RCLCPP_INFO(this->get_logger(), "Wheel diameter: %f m", this->wheel_diam);
     RCLCPP_INFO(this->get_logger(), "Distance between wheels: %f m", this->dist_between_wheels);
-    
+    RCLCPP_INFO(this->get_logger(), "Max vehicle angular velocity: %f rad/s", this->omega_max_abs);
+
     // create subscribers
     this->imu_sub = this->create_subscription<sensor_msgs::msg::Imu>(
         this->imu_topic, 10, std::bind(&SVSE_MHE_Node::imu_callback, this, std::placeholders::_1));
@@ -443,17 +446,31 @@ void SVSE_MHE_Node::process_measurements()
 {
     // get heading
     double psi = quat_2_heading(this->latest_imu_msg->orientation) - this->delta_heading; // heading in radians
-    if (psi > M_PI)
+    while (psi < -M_PI || psi > M_PI)
     {
-        psi -= 2 * M_PI;
-    }
-    else if (psi < -M_PI)
-    {
-        psi += 2 * M_PI;
+        if (psi < -M_PI)
+        {
+            psi += 2 * M_PI;
+        }
+        if (psi > M_PI)
+        {
+            psi -= 2 * M_PI;
+        }
     }
 
     const double s_psi = std::sin(psi);
     const double c_psi = std::cos(psi);
+    Eigen::SparseMatrix<double> R_psi(2, 2);
+    R_psi.insert(0, 0) = c_psi;
+    R_psi.insert(0, 1) = -s_psi;
+    R_psi.insert(1, 0) = s_psi;
+    R_psi.insert(1, 1) = c_psi;
+    R_psi.makeCompressed();
+
+    // max errors in cos(psi) and sin(psi)
+    const double psi_max_error = this->state_init.e_psi_max + 2*std::sqrt(this->latest_imu_msg->orientation_covariance[8]) + (this->omega_max_abs / this->imu_fbk_freq);
+    const auto cos_psi_interval = sine_interval(psi, psi_max_error, true);
+    const auto sin_psi_interval = sine_interval(psi, psi_max_error, false);
 
     // get linear acceleration
     const double xddot = this->ax_b_f_k * c_psi - this->ay_b_f_k * s_psi  ; // transform to x/y frame
@@ -470,7 +487,7 @@ void SVSE_MHE_Node::process_measurements()
     const double sigma_vy2 = 0;
 
     // heading covariance
-    const double sigma_psi_sampling = this->latest_imu_msg->angular_velocity.z / this->imu_fbk_freq; // estimated uncertainty due to message sampling
+    const double sigma_psi_sampling = this->omega_max_abs / this->imu_fbk_freq; // estimated uncertainty due to message sampling
     const double sigma_psi2 = this->latest_imu_msg->orientation_covariance[8] + std::pow(this->state_init.e_psi_max/2, 2) + std::pow(sigma_psi_sampling/2, 2);
 
     // transform into x/y frame

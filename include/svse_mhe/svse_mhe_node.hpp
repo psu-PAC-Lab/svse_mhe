@@ -27,10 +27,10 @@
 using namespace std::chrono_literals;
 
 // structs and utility classes
-struct Measurement_XY
+struct MeasurementZono
 {
-    double m_x, m_y;
-    double sigma_x, sigma_y;
+    ZonoOpt::Point m_pt;
+    ZonoOpt::ZonoPtr m_set;
 };
 
 struct StateInit
@@ -50,7 +50,7 @@ public:
         this->size = size;
     }
 
-    void push(const Measurement_XY& measurement)
+    void push(const MeasurementZono& measurement)
     {
         if (this->data.size() >= this->size)
         {
@@ -59,7 +59,7 @@ public:
         this->data.push_back(measurement);
     }
 
-    const std::vector<Measurement_XY>& get_data() const
+    const std::vector<MeasurementZono>& get_data() const
     {
         return this->data;
     }
@@ -71,7 +71,7 @@ public:
 
 private:
     int size=0;
-    std::vector<Measurement_XY> data;
+    std::vector<MeasurementZono> data;
 };
 
 
@@ -123,11 +123,12 @@ class SVSE_MHE_Node : public rclcpp::Node
         std::string rl_wheel_name = "rl_wheel_joint"; // rear left wheel name
         std::string rr_wheel_name = "rr_wheel_joint"; // rear right wheel
         std::string wheel_velocity_name = "velocity"; // name of the wheel velocity in dynamic joint states
-        double wheel_velocity_max_error = 0, wheel_velocity_min_error=0, acceleration_max_model_error=0;
+        double wheel_velocity_max_error = 0, acceleration_max_model_error=0;
         int horizon = 15; // mhe horizon 
         int n_sides_circle = 8; // number of sides for the circle approximation
         int n_iter_bounding_box = 10; // use bounding box approximation every n_iter_bounding_box iterations
         double wheel_diam = 1, dist_between_wheels = 1; // wheel diameter and distance between wheels in meters
+        double omega_max_abs = 0;
 
         // fields
         std::shared_ptr<sensor_msgs::msg::Imu> latest_imu_msg;
@@ -206,6 +207,80 @@ class SVSE_MHE_Node : public rclcpp::Node
         {
             // convert quaternion to heading
             return std::atan2(2.0 * (q.z * q.w + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z));
+        }
+
+        static ZonoOpt::detail::Interval sine_interval(double psi, double e_psi, bool use_cosine = false)
+        {
+            // make sure psi in [-pi, pi]
+            while (psi < -M_PI || psi > M_PI)
+            {
+                if (psi < -M_PI)
+                {
+                    psi += 2 * M_PI;
+                }
+                if (psi > M_PI)
+                {
+                    psi -= 2 * M_PI;
+                }
+            }
+
+            // make sure e_psi is positive
+            e_psi = std::abs(e_psi);
+
+            // declare interval bounds
+            double trig_psi_min, trig_psi_max;
+
+            // trival case
+            if (2*e_psi > M_PI)
+            {
+                trig_psi_min = -1;
+                trig_psi_max = 1;
+            }
+            else
+            {
+                // calculate bounds
+                if (use_cosine)
+                {
+                    trig_psi_min = std::min(std::cos(psi - e_psi), std::cos(psi + e_psi));
+                    trig_psi_max = std::max(std::cos(psi - e_psi), std::cos(psi + e_psi));
+                }
+                else
+                {
+                    trig_psi_min = std::min(std::sin(psi - e_psi), std::sin(psi + e_psi));
+                    trig_psi_max = std::max(std::sin(psi - e_psi), std::sin(psi + e_psi));
+                }
+
+                // see if +1 or -1 are in the range
+                if (use_cosine)
+                {
+                    if (psi - e_psi < 0 && psi + e_psi > 0)
+                    {
+                        trig_psi_max = 1;   
+                    }
+                    if (psi - e_psi < M_PI && psi + e_psi > M_PI)
+                    {
+                        trig_psi_min = -1;
+                    }
+                    if (psi - e_psi < -M_PI && psi + e_psi > -M_PI)
+                    {
+                        trig_psi_max = -1;
+                    }
+                }
+                else
+                {
+                    if (psi - e_psi < M_PI/2 && psi + e_psi > M_PI/2)
+                    {
+                        trig_psi_max = 1;   
+                    }
+                    if (psi - e_psi < -M_PI/2 && psi + e_psi > -M_PI/2)
+                    {
+                        trig_psi_min = -1;
+                    }
+                }
+            }
+
+            // return interval
+            return ZonoOpt::detail::Interval(trig_psi_min, trig_psi_max);
         }
 };
 

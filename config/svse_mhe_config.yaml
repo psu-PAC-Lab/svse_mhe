@@ -17,7 +17,6 @@
       rr: "rr_wheel_joint"
     wheel_velocity_name: "velocity"
     wheel_velocity_max_error: 0.1 # max error for wheel velocity [m/s]
-    wheel_velocity_min_error: 0.01 # m/s
     acceleration_max_model_error: 1.0 # m/s^2 
     wheel_diam: 0.084 # m
     dist_between_wheels: 0.233 # m
@@ -39,5 +38,8 @@
       v: 
         min: -1.0 # m/s
         max: 1.0 # m/s
+      omega:
+        min: -7.33 # rad/s
+        max: 7.33 # rad/s
     
     
