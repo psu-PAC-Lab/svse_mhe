@@ -469,8 +469,50 @@ void SVSE_MHE_Node::process_measurements()
 
     // max errors in cos(psi) and sin(psi)
     const double psi_max_error = this->state_init.e_psi_max + 2*std::sqrt(this->latest_imu_msg->orientation_covariance[8]) + (this->omega_max_abs / this->imu_fbk_freq);
-    const auto cos_psi_interval = sine_interval(psi, psi_max_error, true);
-    const auto sin_psi_interval = sine_interval(psi, psi_max_error, false);
+    const ZonoOpt::detail::Interval cos_psi_interval = sine_interval(psi, psi_max_error, true);
+    const ZonoOpt::detail::Interval sin_psi_interval = sine_interval(psi, psi_max_error, false);
+
+    // max errors in velocity
+    const ZonoOpt::detail::Interval e_vx_interval (
+        -this->wheel_velocity_max_error, this->wheel_velocity_max_error
+    );
+    const ZonoOpt::detail::Interval e_vy_interval (0, 0);
+
+    // max velocity errors in global frame
+    const ZonoOpt::detail::Interval e_xdot_interval = cos_psi_interval * e_vx_interval - sin_psi_interval * e_vy_interval;
+    const ZonoOpt::detail::Interval e_ydot_interval = sin_psi_interval * e_vx_interval + cos_psi_interval * e_vy_interval;
+    Eigen::Vector2d e_v_min, e_v_max;
+    e_v_min << e_xdot_interval.get_y_min(), e_ydot_interval.get_y_min();
+    e_v_max << e_xdot_interval.get_y_max(), e_ydot_interval.get_y_max();
+    const auto uncertainty_set_vel = ZonoOpt::interval_2_zono(e_v_min, e_v_max);
+
+    // get global frame velocity as Point object
+    const Eigen::Vector2d v_b_f_k;
+    v_b_f_k << this->vx_b_f_km1, 0; // body frame velocity
+    const ZonoOpt::Point V_b_k (v_b_f_k);
+    const auto V_w_k = ZonoOpt::affine_map(V_b_k, R_psi);
+
+    // body frame velocity uncertainty set
+    // const Eigen::Vector2d  
+
+    // get set of possible velocities given measurement
+
+
+    // max errors in acceleration
+    const ZonoOpt::detail::Interval e_ax_interval (
+        -this->wheel_velocity_max_error / this->loop_time, this->wheel_velocity_max_error / this->loop_time
+    );
+    const ZonoOpt::detail::Interval e_ay_interval (
+        -this->wheel_velocity_max_error / this->dist_between_wheels, this->wheel_velocity_max_error / this->dist_between_wheels
+    );
+
+    // max acceleration errors in global frame
+    const ZonoOpt::detail::Interval e_xddot_interval = cos_psi_interval * e_ax_interval - sin_psi_interval * e_ay_interval;
+    const ZonoOpt::detail::Interval e_yddot_interval = sin_psi_interval * e_ax_interval + cos_psi_interval * e_ay_interval;
+    Eigen::Vector2d e_a_min, e_a_max;
+    e_a_min << e_xddot_interval.get_y_min(), e_yddot_interval.get_y_min();
+    e_a_max << e_xddot_interval.get_y_max(), e_yddot_interval.get_y_max();
+    const auto uncertainty_set_acc = ZonoOpt::interval_2_zono(e_a_min, e_a_max);
 
     // get linear acceleration
     const double xddot = this->ax_b_f_k * c_psi - this->ay_b_f_k * s_psi  ; // transform to x/y frame
