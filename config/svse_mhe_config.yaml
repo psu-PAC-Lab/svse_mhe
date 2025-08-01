@@ -7,6 +7,7 @@
     n_iter_bounding_box: 10 # use bounding box approximation every n_iter_bounding_box iterations
     imu_topic: "/imu_broadcaster/imu"
     imu_fbk_req: 20.0 # frequency of IMU feedback messages [Hz]
+    imu_orientation_max_error: 0.175 # max error for IMU orientation [rad]
     wheel_fbk_topic: "/dynamic_joint_states"
     wheel_fbk_freq: 20.0 # frequency of wheel feedback messages [Hz]
     wheel_fbk_filter_time_const: 0.1 # [sec]
@@ -16,7 +17,8 @@
       rl: "rl_wheel_joint"
       rr: "rr_wheel_joint"
     wheel_velocity_name: "velocity"
-    wheel_velocity_max_error: 0.1 # max error for wheel velocity [m/s]
+    wheel_velocity_max_error: 0.05 # max error for wheel velocity [m/s]
+    acceleration_model_uncertainty: 6.0 # additive acceleration uncertainty to account for model error [m/s^2]
     eps_uncertainty_factor: 0.001 # minimum uncertainty as fraction of max uncertainty for numerical stability
     wheel_diam: 0.084 # m
     dist_between_wheels: 0.233 # m
@@ -36,10 +38,15 @@
         min: 0.0 # m
         max: 10.1 # m
       v: 
-        min: -1.0 # m/s
-        max: 1.0 # m/s
+        min: -1.1 # m/s
+        max: 1.1 # m/s
       omega:
         min: -3.14 # rad/s
         max: 3.14 # rad/s
-    
+    solver_settings:
+      rho: 1.0
+      eps_dual: 0.01
+      eps_prim: 0.01
+      inf_norm_conv: false
+
     

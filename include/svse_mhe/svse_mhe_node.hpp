@@ -152,6 +152,7 @@ class SVSE_MHE_Node : public rclcpp::Node
         StateInit state_init;
         std::string imu_topic = "imu";
         double imu_fbk_freq = 100.0; // frequency of IMU feedback messages [Hz]
+        double imu_orientation_max_error = 0.1; // max error for IMU orientation [rad]
         std::string wheel_fbk_topic = "wheel_fbk";
         double wheel_fbk_freq = 10.0; // frequency of wheel feedback messages [Hz]
         double wheel_fbk_filter_time_const = 0.1; // [sec]
@@ -165,12 +166,14 @@ class SVSE_MHE_Node : public rclcpp::Node
         std::string rr_wheel_name = "rr_wheel_joint"; // rear right wheel
         std::string wheel_velocity_name = "velocity"; // name of the wheel velocity in dynamic joint states
         double wheel_velocity_max_error = 0;
+        double eps_uncertainty_factor = 1e-3; // minimum uncertainty as fraction of max uncertainty for numerical stability
+        double acceleration_model_uncertainty = 0.0; // additive uncertainty to account for model error [m/s^2]
         int horizon = 15; // mhe horizon 
         int n_sides_circle = 8; // number of sides for the circle approximation
         int n_iter_bounding_box = 10; // use bounding box approximation every n_iter_bounding_box iterations
         double wheel_diam = 1, dist_between_wheels = 1; // wheel diameter and distance between wheels in meters
         double omega_max_abs = 0;
-        double eps_uncertainty_factor = 1e-3; // minimum uncertainty as fraction of max uncertainty for numerical stability
+        ZonoOpt::OptSettings solver_settings; // solver settings
 
         // fields
         std::shared_ptr<sensor_msgs::msg::Imu> latest_imu_msg;
@@ -182,6 +185,7 @@ class SVSE_MHE_Node : public rclcpp::Node
         int count = 0, wheel_fbk_count = 0; // iteration counts
         double delta_heading=0; // heading delta
         bool first = true, infeasible=false, converged=true;
+        int admm_iter = 0;
         MeasurementBuffer Bu_buffer, y_buffer;
         ZonoOpt::ZonoPtr Z_mN, Z_0, S;
         Eigen::SparseMatrix<double> A, B, BTBinv, Pinv_mN;
