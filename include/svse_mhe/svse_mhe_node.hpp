@@ -30,14 +30,14 @@ using namespace std::chrono_literals;
 struct MeasurementZono
 {
     ZonoOpt::Point m_pt;
-    ZonoOpt::ZonoPtr m_set;
+    ZonoOpt::ZonoPtr m_uncertainty_set;
     Eigen::SparseMatrix<double> inv_cov;
 
     // constructor
-    MeasurementZono(const ZonoOpt::Point& pt, const ZonoOpt::ZonoPtr& set, const Eigen::SparseMatrix<double>& inv_cov)
+    MeasurementZono(const ZonoOpt::Point& pt, const ZonoOpt::ZonoPtr& uncertainty_set, const Eigen::SparseMatrix<double>& inv_cov)
     {
         this->m_pt = pt;
-        this->m_set.reset(set->clone());
+        this->m_uncertainty_set.reset(uncertainty_set->clone());
         this->inv_cov = inv_cov;
     }
 
@@ -45,7 +45,7 @@ struct MeasurementZono
     MeasurementZono(const MeasurementZono& other)
     {
         this->m_pt = other.m_pt;
-        this->m_set.reset(other.m_set->clone());
+        this->m_uncertainty_set.reset(other.m_uncertainty_set->clone());
         this->inv_cov = other.inv_cov;
     }
 
@@ -55,7 +55,7 @@ struct MeasurementZono
         if (this != &other)
         {
             this->m_pt = std::move(other.m_pt);
-            this->m_set = std::move(other.m_set);
+            this->m_uncertainty_set = std::move(other.m_uncertainty_set);
             this->inv_cov = std::move(other.inv_cov);
         }
         return *this;
@@ -67,7 +67,7 @@ struct MeasurementZono
         if (this != &other)
         {
             this->m_pt = other.m_pt;
-            this->m_set.reset(other.m_set->clone());
+            this->m_uncertainty_set.reset(other.m_uncertainty_set->clone());
             this->inv_cov = other.inv_cov;
         }
         return *this;
@@ -170,6 +170,7 @@ class SVSE_MHE_Node : public rclcpp::Node
         int n_iter_bounding_box = 10; // use bounding box approximation every n_iter_bounding_box iterations
         double wheel_diam = 1, dist_between_wheels = 1; // wheel diameter and distance between wheels in meters
         double omega_max_abs = 0;
+        double eps_uncertainty_factor = 1e-3; // minimum uncertainty as fraction of max uncertainty for numerical stability
 
         // fields
         std::shared_ptr<sensor_msgs::msg::Imu> latest_imu_msg;
