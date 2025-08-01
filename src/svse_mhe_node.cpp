@@ -455,12 +455,8 @@ void SVSE_MHE_Node::process_measurements()
     const double psi_max_error = this->state_init.e_psi_max + 2*std::sqrt(this->latest_imu_msg->orientation_covariance[8]) + (this->omega_max_abs / this->imu_fbk_freq);
     const ZonoOpt::detail::Interval cos_psi_interval = sine_interval(psi, psi_max_error, true);
     const ZonoOpt::detail::Interval sin_psi_interval = sine_interval(psi, psi_max_error, false);
-    const ZonoOpt::detail::Interval e_cos_psi_interval (
-        -(cos_psi_interval.get_y_max() - cos_psi_interval.get_y_min())/2, (cos_psi_interval.get_y_max() - cos_psi_interval.get_y_min())/2
-    );
-    const ZonoOpt::detail::Interval e_sin_psi_interval (
-        -(sin_psi_interval.get_y_max() - sin_psi_interval.get_y_min())/2, (sin_psi_interval.get_y_max() - sin_psi_interval.get_y_min())/2
-    );
+    const ZonoOpt::detail::Interval e_cos_psi_interval = cos_psi_interval - ZonoOpt::detail::Interval(c_psi, c_psi);
+    const ZonoOpt::detail::Interval e_sin_psi_interval = sin_psi_interval - ZonoOpt::detail::Interval(s_psi, s_psi);
 
 
     /* POSITION */
@@ -488,17 +484,17 @@ void SVSE_MHE_Node::process_measurements()
     /* VELOCITY */
 
     // max errors in velocity
-    const ZonoOpt::detail::Interval e_vx_interval (
-        -this->wheel_velocity_max_error, this->wheel_velocity_max_error
+    const ZonoOpt::detail::Interval vx_interval (
+        this->vx_b_f_km1-this->wheel_velocity_max_error, this->vx_b_f_km1+this->wheel_velocity_max_error
     );
-    const ZonoOpt::detail::Interval e_vy_interval (
+    const ZonoOpt::detail::Interval vy_interval (
         -this->eps_uncertainty_factor*this->wheel_velocity_max_error, 
         this->eps_uncertainty_factor*this->wheel_velocity_max_error
     );
 
     // max velocity errors in global frame
-    const ZonoOpt::detail::Interval e_xdot_interval = e_cos_psi_interval * e_vx_interval - e_sin_psi_interval * e_vy_interval;
-    const ZonoOpt::detail::Interval e_ydot_interval = e_sin_psi_interval * e_vx_interval + e_cos_psi_interval * e_vy_interval;
+    const ZonoOpt::detail::Interval e_xdot_interval = e_cos_psi_interval * vx_interval - e_sin_psi_interval * vy_interval;
+    const ZonoOpt::detail::Interval e_ydot_interval = e_sin_psi_interval * vx_interval + e_cos_psi_interval * vy_interval;
     Eigen::Vector2d e_v_min, e_v_max;
     e_v_min << e_xdot_interval.get_y_min(), e_ydot_interval.get_y_min();
     e_v_max << e_xdot_interval.get_y_max(), e_ydot_interval.get_y_max();
@@ -516,8 +512,8 @@ void SVSE_MHE_Node::process_measurements()
 
     // body frame velocity feasible set
     Eigen::Vector2d v_b_min, v_b_max;
-    v_b_min << v_b_k(0) + e_vx_interval.get_y_min(), v_b_k(1) + e_vy_interval.get_y_min();
-    v_b_max << v_b_k(0) + e_vx_interval.get_y_max(), v_b_k(1) + e_vy_interval.get_y_max();
+    v_b_min << vx_interval.get_y_min(), vy_interval.get_y_min();
+    v_b_max << vx_interval.get_y_max(), vy_interval.get_y_max();
     const auto Z_v_b = ZonoOpt::interval_2_zono(v_b_min, v_b_max);
 
     // get set of possible velocities given measurement
@@ -525,11 +521,12 @@ void SVSE_MHE_Node::process_measurements()
 
     // inverse covariance matrix
     Eigen::SparseMatrix<double> R_v_b (2, 2);
-    R_v_b.insert(0, 0) = std::pow((e_vx_interval.y_max()-e_vx_interval.y_min())/4, 2);
-    R_v_b.insert(1, 1) = std::pow((e_vy_interval.y_max()-e_vy_interval.y_min())/4, 2);
+    R_v_b.insert(0, 0) = std::pow((vx_interval.y_max()-vx_interval.y_min())/4, 2);
+    R_v_b.insert(1, 1) = std::pow((vy_interval.y_max()-vy_interval.y_min())/4, 2);
+
     R_v_b.makeCompressed();
 
-    Eigen::SparseMatrix<double> Rinv_v_w = (R_psi * R_v_b * R_psi.transpose()).toDense().inverse().sparseView();
+    Eigen::SparseMatrix<double> Rinv_v_w = (R_psi.transpose() * R_v_b * R_psi).toDense().inverse().sparseView();
 
     // push to buffer
     ZonoOpt::Point P_y = *dynamic_cast<const ZonoOpt::Point*>(ZonoOpt::cartesian_product(P_pos_w, *P_v_w).get());
@@ -541,16 +538,18 @@ void SVSE_MHE_Node::process_measurements()
     /* ACCELERATION */
 
     // max errors in acceleration
-    const ZonoOpt::detail::Interval e_ax_interval (
-        -this->wheel_velocity_max_error / this->loop_time, this->wheel_velocity_max_error / this->loop_time
+    const ZonoOpt::detail::Interval ax_interval (
+        this->ax_b_f_km1 - this->wheel_velocity_max_error / this->loop_time, 
+        this->ax_b_f_km1 + this->wheel_velocity_max_error / this->loop_time
     );
-    const ZonoOpt::detail::Interval e_ay_interval (
-        -this->wheel_velocity_max_error / this->dist_between_wheels, this->wheel_velocity_max_error / this->dist_between_wheels
+    const ZonoOpt::detail::Interval ay_interval (
+        this->ay_b_f_km1 - this->wheel_velocity_max_error / this->dist_between_wheels, 
+        this->ay_b_f_km1 + this->wheel_velocity_max_error / this->dist_between_wheels
     );
 
     // max acceleration errors in global frame
-    const ZonoOpt::detail::Interval e_xddot_interval = e_cos_psi_interval * e_ax_interval - e_sin_psi_interval * e_ay_interval;
-    const ZonoOpt::detail::Interval e_yddot_interval = e_sin_psi_interval * e_ax_interval + e_cos_psi_interval * e_ay_interval;
+    const ZonoOpt::detail::Interval e_xddot_interval = e_cos_psi_interval * ax_interval - e_sin_psi_interval * ay_interval;
+    const ZonoOpt::detail::Interval e_yddot_interval = e_sin_psi_interval * ax_interval + e_cos_psi_interval * ay_interval;
     Eigen::Vector2d e_a_min, e_a_max;
     e_a_min << e_xddot_interval.get_y_min(), e_yddot_interval.get_y_min();
     e_a_max << e_xddot_interval.get_y_max(), e_yddot_interval.get_y_max();
@@ -570,8 +569,8 @@ void SVSE_MHE_Node::process_measurements()
 
     // body frame acceleration feasible set
     Eigen::Vector2d a_b_min, a_b_max;
-    a_b_min << a_b_k(0) + e_ax_interval.get_y_min(), a_b_k(1) + e_ay_interval.get_y_min();
-    a_b_max << a_b_k(0) + e_ax_interval.get_y_max(), a_b_k(1) + e_ay_interval.get_y_max();
+    a_b_min << ax_interval.get_y_min(), ay_interval.get_y_min();
+    a_b_max << ax_interval.get_y_max(), ay_interval.get_y_max();
     const auto Z_a_b = ZonoOpt::interval_2_zono(a_b_min, a_b_max);
 
     // get set of possible accelerations given measurement
@@ -582,8 +581,8 @@ void SVSE_MHE_Node::process_measurements()
 
     // inverse covariance matrix
     Eigen::SparseMatrix<double> sigma_a_b (2, 2);
-    sigma_a_b.insert(0, 0) = (e_ax_interval.y_max()-e_ax_interval.y_min())/4;
-    sigma_a_b.insert(1, 1) = (e_ay_interval.y_max()-e_ay_interval.y_min())/4;
+    sigma_a_b.insert(0, 0) = (ax_interval.y_max()-ax_interval.y_min())/4;
+    sigma_a_b.insert(1, 1) = (ay_interval.y_max()-ay_interval.y_min())/4;
     sigma_a_b.makeCompressed();
 
     Eigen::SparseMatrix<double> Qinv = (sigma_a_b.transpose()*R_psi.transpose()*this->B.transpose()*this->B*R_psi*sigma_a_b).toDense().inverse().sparseView();
