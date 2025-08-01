@@ -105,7 +105,7 @@ class SVSE_MHE_Node : public rclcpp::Node
         // publish functions
         void publish_svse(const std_msgs::msg::Header& header) const;
         void publish_mhe(const std_msgs::msg::Header& header) const;
-        void publish_msmt(double vx, double vy, double ax, double ay) const;
+        void publish_msmt(const std_msgs::msg::Header& header) const;
 
         // parameters
         int n_wheel_fbk_cycles_per_iteration = 1; // number of wheel feedback cycles per iteration
@@ -141,7 +141,7 @@ class SVSE_MHE_Node : public rclcpp::Node
         int count = 0, wheel_fbk_count = 0; // iteration counts
         double delta_heading=0; // heading delta
         bool first = true, infeasible=false, converged=true;
-        MeasurementBuffer acc_buffer, vel_buffer, pos_buffer;
+        MeasurementBuffer Bu_buffer, y_buffer;
         ZonoOpt::ZonoPtr Z_mN, Z_0, S;
         Eigen::SparseMatrix<double> A, B, BTBinv, Pinv_mN;
         Eigen::Vector<double, nx> xhat;
@@ -171,6 +171,23 @@ class SVSE_MHE_Node : public rclcpp::Node
                     triplets.push_back(Eigen::Triplet<T>(it.row() + i_offset, it.col() + j_offset, it.value()));
                 }
             }
+        }
+
+        template <typename T>
+        static Eigen::SparseMatrix<T> diag(const std::vector<Eigen::SparseMatrix<T>&>& mats)
+        {
+            std::vector<Eigen::Triplet<T>> triplets;
+            int n_cols = 0;
+            int n_rows = 0;
+            for (const auto mat : mats)
+            {
+                get_triplets_offset(mat, triplets, n_rows, n_cols);
+                n_rows += mat.rows();
+                n_cols += mat.cols();
+            }
+            Eigen::SparseMatrix<T> result(n_rows, n_cols);
+            result.setFromTriplets(triplets.begin(), triplets.end());
+            return result;
         }
 
         template <typename T>
