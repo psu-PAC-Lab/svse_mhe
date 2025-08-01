@@ -209,25 +209,8 @@ void SVSE_MHE_Node::core()
     }
     else if (this->first)
     {
-        auto Z_circle = ZonoOpt::make_regular_zono_2D(1, this->n_sides_circle, true);
-
         // init Z_mN
-        Eigen::Vector<double, 2> init_pos;
-        init_pos << this->latest_pose_msg->pose.pose.position.x, this->latest_pose_msg->pose.pose.position.y;
-        Eigen::SparseMatrix<double> R_xy(2, 2);
-        R_xy.insert(0, 0) = 2*std::sqrt(this->latest_pose_msg->pose.covariance[0]); // x covariance
-        R_xy.insert(1, 1) = 2*std::sqrt(this->latest_pose_msg->pose.covariance[7]); // y covariance
-        R_xy.makeCompressed();
-        auto Z_xy = ZonoOpt::affine_map(*Z_circle, R_xy, init_pos);
-
-        Eigen::Vector<double, 2> init_vel;
-        init_vel << this->vel_buffer.get_data().back().m_x, this->vel_buffer.get_data().back().m_y;
-        Eigen::SparseMatrix<double> R_xy_dot(2, 2);
-        R_xy_dot.insert(0, 0) = 2*this->vel_buffer.get_data().back().sigma_x;
-        R_xy_dot.insert(1, 1) = 2*this->vel_buffer.get_data().back().sigma_y;
-        auto Z_xy_dot = ZonoOpt::affine_map(*Z_circle, R_xy_dot, init_vel);
-
-        this->Z_mN = ZonoOpt::cartesian_product(*Z_xy, *Z_xy_dot);
+        this->Z_mN.reset(this->y_buffer.get_data().back().m_set->clone());
 
         // logging
         RCLCPP_INFO_STREAM(this->get_logger(), "First messages received, Z_mN = \n" << *this->Z_mN);
@@ -364,12 +347,14 @@ void SVSE_MHE_Node::wheel_fbk_callback(const control_msgs::msg::DynamicJointStat
     const double vx_b_f_k = (1/(2*tau_f + dt))*((2*tau_f-dt)*this->vx_b_f_km1 + dt*(vx_b_k + this->vx_b_km1));
 
     // differentiate wheel velocities
-    this->ax_b_f_k = (vx_b_f_k - this->vx_b_f_km1) / dt; // filtered body frame acceleration in x direction
-    this->ay_b_f_k = w_k * vx_b_f_k; // filtered body frame acceleration in y direction
+    const double ax_b_f_k = (vx_b_f_k - this->vx_b_f_km1) / dt; // filtered body frame acceleration in x direction
+    const double ay_b_f_k = w_k * vx_b_f_k; // filtered body frame acceleration in y direction
 
     // increment
     this->vx_b_km1 = vx_b_k;
     this->vx_b_f_km1 = vx_b_f_k;
+    this->ax_b_f_km1 = ax_b_f_k;
+    this->ay_b_f_km1 = ay_b_f_k;
 
     // store message
     this->latest_wheel_fbk_msg = msg;
@@ -377,8 +362,8 @@ void SVSE_MHE_Node::wheel_fbk_callback(const control_msgs::msg::DynamicJointStat
     RCLCPP_DEBUG_STREAM(this->get_logger(), "Wheel feedback received: "
         << "vx_b_k = " << vx_b_k << ", "
         << "w_k = " << w_k << ", "
-        << "ax_b_f_k = " << this->ax_b_f_k << ", "
-        << "ay_b_f_k = " << this->ay_b_f_k);
+        << "ax_b_f_k = " << ax_b_f_k << ", "
+        << "ay_b_f_k = " << ay_b_f_k);
 
     // clock off wheel feedback
     this->wheel_fbk_count++;
@@ -431,7 +416,7 @@ void SVSE_MHE_Node::publish_msmt(const std_msgs::msg::Header& header) const
     zono_msgs::msg::PointStamped msg;
     msg.header = header;
 
-    ZonoOpt::Point y_p = this->y_buffer.get_data().back().m_pt;
+    Eigen::VectorXd y_p = this->y_buffer.get_data().back().m_pt.get_c();
     msg.point.c = {y_p(0), y_p(1), y_p(2), y_p(3)};
 
     this->msmt_pub->publish(msg);
@@ -515,20 +500,20 @@ void SVSE_MHE_Node::process_measurements()
     const auto E_v = ZonoOpt::interval_2_zono(e_v_min, e_v_max);
 
     // get global frame velocity as Point object
-    const Eigen::Vector2d v_b_k;
+    Eigen::Vector2d v_b_k;
     v_b_k << this->vx_b_f_km1, 0; // body frame velocity
     const ZonoOpt::Point P_v_b (v_b_k);
     const auto P_v_w = ZonoOpt::affine_map(P_v_b, R_psi);
     const ZonoOpt::Point P_v_w_pt = *dynamic_cast<const ZonoOpt::Point*>(P_v_w.get());
 
     // body frame velocity feasible set
-    const Eigen::Vector2d v_b_min, v_b_max;
+    Eigen::Vector2d v_b_min, v_b_max;
     v_b_min << v_b_k(0) + e_vx_interval.get_y_min(), v_b_k(1) + e_vy_interval.get_y_min();
     v_b_max << v_b_k(0) + e_vx_interval.get_y_max(), v_b_k(1) + e_vy_interval.get_y_max();
     const auto Z_v_b = ZonoOpt::interval_2_zono(v_b_min, v_b_max);
 
     // get set of possible velocities given measurement
-    const auto Z_v_w = ZonoOpt::minkowski_sum(*ZonoOpt::affine_map(Z_v_b, R_psi), *E_v);
+    const auto Z_v_w = ZonoOpt::minkowski_sum(*ZonoOpt::affine_map(*Z_v_b, R_psi), *E_v);
 
     // inverse covariance matrix
     Eigen::SparseMatrix<double> R_v_b (2, 2);
@@ -541,7 +526,7 @@ void SVSE_MHE_Node::process_measurements()
     // push to buffer
     const ZonoOpt::Point P_y = *dynamic_cast<const ZonoOpt::Point*>(ZonoOpt::cartesian_product(P_pos_w, *P_v_w).get());
     const ZonoOpt::ZonoPtr Z_y = ZonoOpt::cartesian_product(*Z_pos_w, *Z_v_w);
-    this->y_buffer.push(P_y, Z_y, diag<double>({Rinv_pos_w, Rinv_v_w}));
+    this->y_buffer.push(MeasurementZono(P_y, Z_y, diag<double>({&Rinv_pos_w, &Rinv_v_w})));
 
 
     /* ACCELERATION */
@@ -563,7 +548,7 @@ void SVSE_MHE_Node::process_measurements()
     const auto E_a = ZonoOpt::interval_2_zono(e_a_min, e_a_max);
 
     // get global frame acceleration as Point object
-    const Eigen::Vector2d a_b_k;
+    Eigen::Vector2d a_b_k;
     a_b_k << this->ax_b_f_km1, this->ay_b_f_km1; // body frame acceleration
     const ZonoOpt::Point P_a_b (a_b_k);
     const auto P_a_w = ZonoOpt::affine_map(P_a_b, R_psi);
@@ -572,13 +557,13 @@ void SVSE_MHE_Node::process_measurements()
     const ZonoOpt::Point Bu_pt = *dynamic_cast<const ZonoOpt::Point*>(ZonoOpt::affine_map(*P_a_w, this->B).get());
 
     // body frame acceleration feasible set
-    const Eigen::Vector2d a_b_min, a_b_max;
+    Eigen::Vector2d a_b_min, a_b_max;
     a_b_min << a_b_k(0) + e_ax_interval.get_y_min(), a_b_k(1) + e_ay_interval.get_y_min();
     a_b_max << a_b_k(0) + e_ax_interval.get_y_max(), a_b_k(1) + e_ay_interval.get_y_max();
     const auto Z_a_b = ZonoOpt::interval_2_zono(a_b_min, a_b_max);
 
     // get set of possible accelerations given measurement
-    const auto Z_a_w = ZonoOpt::minkowski_sum(*ZonoOpt::affine_map(Z_a_b, R_psi), *E_a);
+    const auto Z_a_w = ZonoOpt::minkowski_sum(*ZonoOpt::affine_map(*Z_a_b, R_psi), *E_a);
 
     // get Bu feasible set
     const auto Bu_set = ZonoOpt::affine_map(*Z_a_w, this->B);
@@ -592,7 +577,7 @@ void SVSE_MHE_Node::process_measurements()
     Eigen::SparseMatrix<double> Qinv = (sigma_a_b.transpose()*R_psi.transpose()*this->B.transpose()*this->B*R_psi*sigma_a_b).toDense().inverse().sparseView();
 
     // push to buffer
-    this->Bu_buffer.push({Bu_pt, Bu_set, Qinv});
+    this->Bu_buffer.push(MeasurementZono(Bu_pt, Bu_set, Qinv));
 }
 
 void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_resolution_clock>& start_time)
@@ -629,33 +614,31 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
     for (int k=-N; k<0; ++k)
     {
         // get Bu data
-        const auto Bu_data = this->Bu_buffer.get_data().at(k + N);
+        const MeasurementZono* Bu_data = &this->Bu_buffer.get_data().at(k + N);
 
         // control input
-        const ZonoOpt::Point Bu = Bu_data.m_pt;
+        const ZonoOpt::Point Bu = Bu_data->m_pt;
         auto mBu = ZonoOpt::affine_map(Bu, mI);
 
-        // process noise bounds and covariance
-        const auto W = Bu_data.m_set;
-        Eigen::SparseMatrix<double> Qinv = Bu_data.inv_cov;
+        // process noise covariance
+        Eigen::SparseMatrix<double> Qinv = Bu_data->inv_cov;
 
         // get measurement data
-        const auto y_data = this->y_buffer.get_data().at(k + N);
+        const MeasurementZono* y_data = &this->y_buffer.get_data().at(k + N);
 
         // get measurements
-        const ZonoOpt::Point y = y_data.m_pt;
+        const ZonoOpt::Point y = y_data->m_pt;
 
-        // measurement noise bounds and covariance
-        const auto V = y_data.m_set;
-        Eigen::SparseMatrix<double> Rinv = y_data.inv_cov;
+        // measurement noise covariance
+        Eigen::SparseMatrix<double> Rinv = y_data->inv_cov;
 
         // feasible set of states from S and measurement
-        const auto mV = ZonoOpt::affine_map(*V, mI);
+        const auto mV = ZonoOpt::affine_map(*y_data->m_set, mI);
         const auto y_mV = ZonoOpt::minkowski_sum(y, *mV);
         const auto Sy = ZonoOpt::intersection(*this->S, *y_mV);
 
         // propagate state and enforce constraints
-        Z = ZonoOpt::cartesian_product(*ZonoOpt::cartesian_product(*Z, *W), *Sy);
+        Z = ZonoOpt::cartesian_product(*ZonoOpt::cartesian_product(*Z, *Bu_data->m_set), *Sy);
         const int n_Z = Z->get_n();
 
         Eigen::SparseMatrix<double> AImI (nx, n_Z); // init
@@ -680,7 +663,7 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
         {
             q_vec.push_back(0);
         }     
-        Eigen::VectorXd mRinv_y = -Rinv * y_vec;
+        Eigen::VectorXd mRinv_y = -Rinv * y.get_c();
         for (int i=0; i<nx; ++i)
         {
             q_vec.push_back(mRinv_y(i));

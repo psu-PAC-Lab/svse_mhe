@@ -32,6 +32,46 @@ struct MeasurementZono
     ZonoOpt::Point m_pt;
     ZonoOpt::ZonoPtr m_set;
     Eigen::SparseMatrix<double> inv_cov;
+
+    // constructor
+    MeasurementZono(const ZonoOpt::Point& pt, const ZonoOpt::ZonoPtr& set, const Eigen::SparseMatrix<double>& inv_cov)
+    {
+        this->m_pt = pt;
+        this->m_set.reset(set->clone());
+        this->inv_cov = inv_cov;
+    }
+
+    // copy constructor
+    MeasurementZono(const MeasurementZono& other)
+    {
+        this->m_pt = other.m_pt;
+        this->m_set.reset(other.m_set->clone());
+        this->inv_cov = other.inv_cov;
+    }
+
+    // move assignment
+    MeasurementZono& operator=(MeasurementZono&& other)
+    {
+        if (this != &other)
+        {
+            this->m_pt = std::move(other.m_pt);
+            this->m_set = std::move(other.m_set);
+            this->inv_cov = std::move(other.inv_cov);
+        }
+        return *this;
+    }
+
+    // copy assignment
+    MeasurementZono& operator=(const MeasurementZono& other)
+    {
+        if (this != &other)
+        {
+            this->m_pt = other.m_pt;
+            this->m_set.reset(other.m_set->clone());
+            this->inv_cov = other.inv_cov;
+        }
+        return *this;
+    }
 };
 
 struct StateInit
@@ -51,13 +91,13 @@ public:
         this->size = size;
     }
 
-    void push(const MeasurementZono& measurement)
+    void push(MeasurementZono&& measurement)
     {
         if (this->data.size() >= this->size)
         {
             this->data.erase(this->data.begin());
         }
-        this->data.push_back(measurement);
+        this->data.emplace_back(std::move(measurement));
     }
 
     const std::vector<MeasurementZono>& get_data() const
@@ -145,7 +185,7 @@ class SVSE_MHE_Node : public rclcpp::Node
         ZonoOpt::ZonoPtr Z_mN, Z_0, S;
         Eigen::SparseMatrix<double> A, B, BTBinv, Pinv_mN;
         Eigen::Vector<double, nx> xhat;
-        double vx_b_km1=0, vx_b_f_km1=0, ax_b_f_k=0, ay_b_f_k=0; // wheel velocity and acceleration variables
+        double vx_b_km1=0, vx_b_f_km1=0, ax_b_f_km1=0, ay_b_f_km1=0; // wheel velocity and acceleration variables
 
         // core functions
         void core();
@@ -174,16 +214,16 @@ class SVSE_MHE_Node : public rclcpp::Node
         }
 
         template <typename T>
-        static Eigen::SparseMatrix<T> diag(const std::vector<Eigen::SparseMatrix<T>&>& mats)
+        static Eigen::SparseMatrix<T> diag(const std::vector<const Eigen::SparseMatrix<T>*>& mats)
         {
             std::vector<Eigen::Triplet<T>> triplets;
             int n_cols = 0;
             int n_rows = 0;
-            for (const auto mat : mats)
+            for (const auto& mat : mats)
             {
-                get_triplets_offset(mat, triplets, n_rows, n_cols);
-                n_rows += mat.rows();
-                n_cols += mat.cols();
+                get_triplets_offset(*mat, triplets, n_rows, n_cols);
+                n_rows += mat->rows();
+                n_cols += mat->cols();
             }
             Eigen::SparseMatrix<T> result(n_rows, n_cols);
             result.setFromTriplets(triplets.begin(), triplets.end());
