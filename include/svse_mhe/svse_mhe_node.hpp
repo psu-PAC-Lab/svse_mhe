@@ -27,10 +27,51 @@
 using namespace std::chrono_literals;
 
 // structs and utility classes
-struct Measurement_XY
+struct MeasurementZono
 {
-    double m_x, m_y;
-    double sigma_x, sigma_y;
+    ZonoOpt::Point m_pt;
+    ZonoOpt::ZonoPtr m_uncertainty_set;
+    Eigen::SparseMatrix<double> inv_cov;
+
+    // constructor
+    MeasurementZono(const ZonoOpt::Point& pt, const ZonoOpt::ZonoPtr& uncertainty_set, const Eigen::SparseMatrix<double>& inv_cov)
+    {
+        this->m_pt = pt;
+        this->m_uncertainty_set.reset(uncertainty_set->clone());
+        this->inv_cov = inv_cov;
+    }
+
+    // copy constructor
+    MeasurementZono(const MeasurementZono& other)
+    {
+        this->m_pt = other.m_pt;
+        this->m_uncertainty_set.reset(other.m_uncertainty_set->clone());
+        this->inv_cov = other.inv_cov;
+    }
+
+    // move assignment
+    MeasurementZono& operator=(MeasurementZono&& other)
+    {
+        if (this != &other)
+        {
+            this->m_pt = std::move(other.m_pt);
+            this->m_uncertainty_set = std::move(other.m_uncertainty_set);
+            this->inv_cov = std::move(other.inv_cov);
+        }
+        return *this;
+    }
+
+    // copy assignment
+    MeasurementZono& operator=(const MeasurementZono& other)
+    {
+        if (this != &other)
+        {
+            this->m_pt = other.m_pt;
+            this->m_uncertainty_set.reset(other.m_uncertainty_set->clone());
+            this->inv_cov = other.inv_cov;
+        }
+        return *this;
+    }
 };
 
 struct StateInit
@@ -50,16 +91,16 @@ public:
         this->size = size;
     }
 
-    void push(const Measurement_XY& measurement)
+    void push(MeasurementZono&& measurement)
     {
         if (this->data.size() >= this->size)
         {
             this->data.erase(this->data.begin());
         }
-        this->data.push_back(measurement);
+        this->data.emplace_back(std::move(measurement));
     }
 
-    const std::vector<Measurement_XY>& get_data() const
+    const std::vector<MeasurementZono>& get_data() const
     {
         return this->data;
     }
@@ -71,7 +112,7 @@ public:
 
 private:
     int size=0;
-    std::vector<Measurement_XY> data;
+    std::vector<MeasurementZono> data;
 };
 
 
@@ -104,16 +145,16 @@ class SVSE_MHE_Node : public rclcpp::Node
         // publish functions
         void publish_svse(const std_msgs::msg::Header& header) const;
         void publish_mhe(const std_msgs::msg::Header& header) const;
-        void publish_msmt(double vx, double vy, double ax, double ay) const;
+        void publish_msmt(const std_msgs::msg::Header& header) const;
 
         // parameters
-        int n_wheel_fbk_cycles_per_iteration = 1; // number of wheel feedback cycles per iteration
+        int n_imu_fbk_cycles_per_iteration = 1; // number of wheel feedback cycles per iteration
         StateInit state_init;
         std::string imu_topic = "imu";
         double imu_fbk_freq = 100.0; // frequency of IMU feedback messages [Hz]
+        double imu_orientation_max_error = 0.1; // max error for IMU orientation [rad]
+        int n_imu_cal_cycles = 10; // number of IMU calibration cycles
         std::string wheel_fbk_topic = "wheel_fbk";
-        double wheel_fbk_freq = 10.0; // frequency of wheel feedback messages [Hz]
-        double wheel_fbk_filter_time_const = 0.1; // [sec]
         std::string pose_topic = "pose";
         std::string svse_topic = "svse";
         std::string mhe_topic = "mhe";
@@ -123,11 +164,14 @@ class SVSE_MHE_Node : public rclcpp::Node
         std::string rl_wheel_name = "rl_wheel_joint"; // rear left wheel name
         std::string rr_wheel_name = "rr_wheel_joint"; // rear right wheel
         std::string wheel_velocity_name = "velocity"; // name of the wheel velocity in dynamic joint states
-        double wheel_velocity_max_error = 0, wheel_velocity_min_error=0, acceleration_max_model_error=0;
+        double wheel_velocity_max_error = 0;
+        double eps_wheel_velocity = 1e-3; // minimum uncertainty as fraction of max uncertainty for numerical stability
+        double acceleration_max_uncertainty = 0.0; // additive uncertainty to account for model error [m/s^2]
         int horizon = 15; // mhe horizon 
         int n_sides_circle = 8; // number of sides for the circle approximation
         int n_iter_bounding_box = 10; // use bounding box approximation every n_iter_bounding_box iterations
-        double wheel_diam = 1, dist_between_wheels = 1; // wheel diameter and distance between wheels in meters
+        double wheel_diam = 1; // wheel diameter in meters
+        ZonoOpt::OptSettings solver_settings; // solver settings
 
         // fields
         std::shared_ptr<sensor_msgs::msg::Imu> latest_imu_msg;
@@ -136,14 +180,17 @@ class SVSE_MHE_Node : public rclcpp::Node
 
         // internal variables
         double loop_time = 0.1; // default time step in seconds
-        int count = 0, wheel_fbk_count = 0; // iteration counts
+        int count = 0, imu_fbk_count = 0; // iteration counts
+        bool imu_calibrated = false;
         double delta_heading=0; // heading delta
         bool first = true, infeasible=false, converged=true;
-        MeasurementBuffer acc_buffer, vel_buffer, pos_buffer;
+        int admm_iter = 0;
+        MeasurementBuffer Bu_buffer, y_buffer;
         ZonoOpt::ZonoPtr Z_mN, Z_0, S;
-        Eigen::SparseMatrix<double> A, B, BTBinv, Pinv_mN;
+        Eigen::SparseMatrix<double> A, B, Pinv_mN;
         Eigen::Vector<double, nx> xhat;
-        double vx_b_km1=0, vx_b_f_km1=0, ax_b_f_k=0, ay_b_f_k=0; // wheel velocity and acceleration variables
+        double vx_b, ax_b, ay_b;
+        double delta_ax_b=0, delta_ay_b=0; // delta accelerations (from calibration)
 
         // core functions
         void core();
@@ -169,6 +216,23 @@ class SVSE_MHE_Node : public rclcpp::Node
                     triplets.push_back(Eigen::Triplet<T>(it.row() + i_offset, it.col() + j_offset, it.value()));
                 }
             }
+        }
+
+        template <typename T>
+        static Eigen::SparseMatrix<T> diag(const std::vector<const Eigen::SparseMatrix<T>*>& mats)
+        {
+            std::vector<Eigen::Triplet<T>> triplets;
+            int n_cols = 0;
+            int n_rows = 0;
+            for (const auto& mat : mats)
+            {
+                get_triplets_offset(*mat, triplets, n_rows, n_cols);
+                n_rows += mat->rows();
+                n_cols += mat->cols();
+            }
+            Eigen::SparseMatrix<T> result(n_rows, n_cols);
+            result.setFromTriplets(triplets.begin(), triplets.end());
+            return result;
         }
 
         template <typename T>
@@ -206,6 +270,80 @@ class SVSE_MHE_Node : public rclcpp::Node
         {
             // convert quaternion to heading
             return std::atan2(2.0 * (q.z * q.w + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z));
+        }
+
+        static ZonoOpt::detail::Interval sine_interval(double psi, double e_psi, bool use_cosine = false)
+        {
+            // make sure psi in [-pi, pi]
+            while (psi < -M_PI || psi > M_PI)
+            {
+                if (psi < -M_PI)
+                {
+                    psi += 2 * M_PI;
+                }
+                if (psi > M_PI)
+                {
+                    psi -= 2 * M_PI;
+                }
+            }
+
+            // make sure e_psi is positive
+            e_psi = std::abs(e_psi);
+
+            // declare interval bounds
+            double trig_psi_min, trig_psi_max;
+
+            // trival case
+            if (2*e_psi > M_PI)
+            {
+                trig_psi_min = -1;
+                trig_psi_max = 1;
+            }
+            else
+            {
+                // calculate bounds
+                if (use_cosine)
+                {
+                    trig_psi_min = std::min(std::cos(psi - e_psi), std::cos(psi + e_psi));
+                    trig_psi_max = std::max(std::cos(psi - e_psi), std::cos(psi + e_psi));
+                }
+                else
+                {
+                    trig_psi_min = std::min(std::sin(psi - e_psi), std::sin(psi + e_psi));
+                    trig_psi_max = std::max(std::sin(psi - e_psi), std::sin(psi + e_psi));
+                }
+
+                // see if +1 or -1 are in the range
+                if (use_cosine)
+                {
+                    if (psi - e_psi < 0 && psi + e_psi > 0)
+                    {
+                        trig_psi_max = 1;   
+                    }
+                    if (psi - e_psi < M_PI && psi + e_psi > M_PI)
+                    {
+                        trig_psi_min = -1;
+                    }
+                    if (psi - e_psi < -M_PI && psi + e_psi > -M_PI)
+                    {
+                        trig_psi_max = -1;
+                    }
+                }
+                else
+                {
+                    if (psi - e_psi < M_PI/2 && psi + e_psi > M_PI/2)
+                    {
+                        trig_psi_max = 1;   
+                    }
+                    if (psi - e_psi < -M_PI/2 && psi + e_psi > -M_PI/2)
+                    {
+                        trig_psi_min = -1;
+                    }
+                }
+            }
+
+            // return interval
+            return ZonoOpt::detail::Interval(trig_psi_min, trig_psi_max);
         }
 };
 

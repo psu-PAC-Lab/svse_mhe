@@ -14,24 +14,24 @@ int main(int argc, char **argv)
 SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
 {
     // declare parameters
-    this->declare_parameter<int>("n_wheel_fbk_cycles_per_iteration", this->n_wheel_fbk_cycles_per_iteration);
+    this->declare_parameter<int>("n_imu_fbk_cycles_per_iteration", this->n_imu_fbk_cycles_per_iteration);
     this->declare_parameter<int>("horizon", this->horizon);
     this->declare_parameter<int>("n_sides_circle", this->n_sides_circle);
     this->declare_parameter<int>("n_iter_bounding_box", this->n_iter_bounding_box);
     this->declare_parameter<std::vector<double>>("Pinv_mN_diag", {1.0, 1.0, 1.0, 1.0});  
     this->declare_parameter<std::string>("imu_topic", this->imu_topic);
     this->declare_parameter<double>("imu_fbk_freq", this->imu_fbk_freq);
+    this->declare_parameter<double>("imu_orientation_max_error", this->imu_orientation_max_error);
+    this->declare_parameter<int>("n_imu_cal_cycles", this->n_imu_cal_cycles);
     this->declare_parameter<std::string>("wheel_fbk_topic", this->wheel_fbk_topic);
-    this->declare_parameter<double>("wheel_fbk_freq", this->wheel_fbk_freq);
-    this->declare_parameter<double>("wheel_fbk_filter_time_const", this->wheel_fbk_filter_time_const);
     this->declare_parameter<std::string>("wheel_names.fl", this->fl_wheel_name);
     this->declare_parameter<std::string>("wheel_names.fr", this->fr_wheel_name);
     this->declare_parameter<std::string>("wheel_names.rl", this->rl_wheel_name);
     this->declare_parameter<std::string>("wheel_names.rr", this->rr_wheel_name);
     this->declare_parameter<std::string>("wheel_velocity_name", this->wheel_velocity_name);
     this->declare_parameter<double>("wheel_velocity_max_error", this->wheel_velocity_max_error);
-    this->declare_parameter<double>("wheel_velocity_min_error", this->wheel_velocity_min_error);
-    this->declare_parameter<double>("acceleration_max_model_error", this->acceleration_max_model_error);
+    this->declare_parameter<double>("eps_wheel_velocity", this->eps_wheel_velocity);
+    this->declare_parameter<double>("acceleration_max_uncertainty", this->acceleration_max_uncertainty);
     this->declare_parameter<std::string>("pose_topic", this->pose_topic);
     this->declare_parameter<std::string>("svse_topic", this->svse_topic);
     this->declare_parameter<std::string>("mhe_topic", this->mhe_topic);
@@ -44,27 +44,32 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<double>("state_limits.y.max", 0.0);
     this->declare_parameter<double>("state_limits.v.min", 0.0);
     this->declare_parameter<double>("state_limits.v.max", 0.0);
+    this->declare_parameter<double>("state_limits.omega.min", 0.0); // rad/s
+    this->declare_parameter<double>("state_limits.omega.max", 0.0); // rad/s
     this->declare_parameter<double>("wheel_diam", this->wheel_diam);
-    this->declare_parameter<double>("dist_between_wheels", this->dist_between_wheels);
+    this->declare_parameter<double>("solver_settings.rho", this->solver_settings.rho);
+    this->declare_parameter<double>("solver_settings.eps_dual", this->solver_settings.eps_dual);
+    this->declare_parameter<double>("solver_settings.eps_prim", this->solver_settings.eps_prim);
+    this->declare_parameter<bool>("solver_settings.inf_norm_conv", this->solver_settings.inf_norm_conv);
 
     // get parameters
-    this->get_parameter("n_wheel_fbk_cycles_per_iteration", this->n_wheel_fbk_cycles_per_iteration);
+    this->get_parameter("n_imu_fbk_cycles_per_iteration", this->n_imu_fbk_cycles_per_iteration);
     this->get_parameter("horizon", this->horizon);
     this->get_parameter("n_sides_circle", this->n_sides_circle);
     this->get_parameter("n_iter_bounding_box", this->n_iter_bounding_box);
     this->get_parameter("imu_topic", this->imu_topic);
     this->get_parameter("imu_fbk_freq", this->imu_fbk_freq);
+    this->get_parameter("imu_orientation_max_error", this->imu_orientation_max_error);
+    this->get_parameter("n_imu_cal_cycles", this->n_imu_cal_cycles);
     this->get_parameter("wheel_fbk_topic", this->wheel_fbk_topic);
-    this->get_parameter("wheel_fbk_freq", this->wheel_fbk_freq);
-    this->get_parameter("wheel_fbk_filter_time_const", this->wheel_fbk_filter_time_const);
     this->get_parameter("wheel_names.fl", this->fl_wheel_name);
     this->get_parameter("wheel_names.fr", this->fr_wheel_name);
     this->get_parameter("wheel_names.rl", this->rl_wheel_name);
     this->get_parameter("wheel_names.rr", this->rr_wheel_name);
     this->get_parameter("wheel_velocity_name", this->wheel_velocity_name);
     this->get_parameter("wheel_velocity_max_error", this->wheel_velocity_max_error);
-    this->get_parameter("wheel_velocity_min_error", this->wheel_velocity_min_error);
-    this->get_parameter("acceleration_max_model_error", this->acceleration_max_model_error);
+    this->get_parameter("eps_wheel_velocity", this->eps_wheel_velocity);
+    this->get_parameter("acceleration_max_uncertainty", this->acceleration_max_uncertainty);
     this->get_parameter("pose_topic", this->pose_topic);
     this->get_parameter("svse_topic", this->svse_topic);
     this->get_parameter("mhe_topic", this->mhe_topic);
@@ -72,7 +77,6 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->get_parameter("state_init.psi", this->state_init.psi);
     this->get_parameter("state_init.e_psi_max", this->state_init.e_psi_max);
     this->get_parameter("wheel_diam", this->wheel_diam);
-    this->get_parameter("dist_between_wheels", this->dist_between_wheels);
 
     std::vector<double> Pinv_mN_diag;
     this->get_parameter("Pinv_mN_diag", Pinv_mN_diag);
@@ -84,36 +88,41 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->get_parameter("state_limits.y.max", y_max);
     this->get_parameter("state_limits.v.min", v_min);
     this->get_parameter("state_limits.v.max", v_max);
+    this->get_parameter("solver_settings.rho", this->solver_settings.rho);
+    this->get_parameter("solver_settings.eps_dual", this->solver_settings.eps_dual);
+    this->get_parameter("solver_settings.eps_prim", this->solver_settings.eps_prim);
+    this->get_parameter("solver_settings.inf_norm_conv", this->solver_settings.inf_norm_conv);
 
-    this->loop_time = this->n_wheel_fbk_cycles_per_iteration / this->wheel_fbk_freq; // loop time in seconds
+    this->loop_time = this->n_imu_fbk_cycles_per_iteration / this->imu_fbk_freq; // loop time in seconds
 
     // logging
-    RCLCPP_INFO(this->get_logger(), "Number of wheel fbk cycles per iteration: %d", this->n_wheel_fbk_cycles_per_iteration);
+    RCLCPP_INFO(this->get_logger(), "Number of IMU fbk cycles per iteration: %d", this->n_imu_fbk_cycles_per_iteration);
     RCLCPP_INFO(this->get_logger(), "Loop time: %f seconds", this->loop_time);
     RCLCPP_INFO(this->get_logger(), "MHE horizon: %d", this->horizon);
     RCLCPP_INFO(this->get_logger(), "Number of sides for circle approximation: %d", this->n_sides_circle);
     RCLCPP_INFO(this->get_logger(), "Number of iterations for bounding box approximation: %d", this->n_iter_bounding_box);
     RCLCPP_INFO(this->get_logger(), "IMU topic: %s", this->imu_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "IMU feedback frequency: %f Hz", this->imu_fbk_freq);
+    RCLCPP_INFO(this->get_logger(), "IMU orientation max error: %f radians", this->imu_orientation_max_error);
+    RCLCPP_INFO(this->get_logger(), "Number of IMU calibration cycles: %d", this->n_imu_cal_cycles);
     RCLCPP_INFO(this->get_logger(), "Wheel feedback topic: %s", this->wheel_fbk_topic.c_str());
-    RCLCPP_INFO(this->get_logger(), "Wheel feedback frequency: %f Hz", this->wheel_fbk_freq);
-    RCLCPP_INFO(this->get_logger(), "Wheel feedback filter time constant: %f seconds", this->wheel_fbk_filter_time_const);
     RCLCPP_INFO(this->get_logger(), "Wheel names: %s, %s, %s, %s", 
                 this->fl_wheel_name.c_str(), this->fr_wheel_name.c_str(),
                 this->rl_wheel_name.c_str(), this->rr_wheel_name.c_str());
     RCLCPP_INFO(this->get_logger(), "Wheel velocity name: %s", this->wheel_velocity_name.c_str());
     RCLCPP_INFO(this->get_logger(), "Wheel velocity max error: %f", this->wheel_velocity_max_error);
-    RCLCPP_INFO(this->get_logger(), "Velocity min uncertainty: %f", this->wheel_velocity_min_error);
-    RCLCPP_INFO(this->get_logger(), "Acceleration max model error: %f", this->acceleration_max_model_error);
+    RCLCPP_INFO(this->get_logger(), "eps_wheel_velocity: %f", this->eps_wheel_velocity);
+    RCLCPP_INFO(this->get_logger(), "Acceleration model uncertainty: %f", this->acceleration_max_uncertainty);
     RCLCPP_INFO(this->get_logger(), "Pose topic: %s", this->pose_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "SVSE topic: %s", this->svse_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "MHE topic: %s", this->mhe_topic.c_str());
-    RCLCPP_INFO(this->get_logger(), "Wheel velocity logging topic: %s", this->msmt_logging_topic.c_str());
+    RCLCPP_INFO(this->get_logger(), "Measurement logging topic: %s", this->msmt_logging_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Heading init: %f", this->state_init.psi);
     RCLCPP_INFO(this->get_logger(), "Heading init max error: %f", this->state_init.e_psi_max);
     RCLCPP_INFO(this->get_logger(), "Wheel diameter: %f m", this->wheel_diam);
-    RCLCPP_INFO(this->get_logger(), "Distance between wheels: %f m", this->dist_between_wheels);
-    
+    RCLCPP_INFO(this->get_logger(), "Solver settings: rho: %f, eps_dual: %f, eps_prim: %f, inf_norm_conv: %s", 
+        this->solver_settings.rho, this->solver_settings.eps_dual, this->solver_settings.eps_prim, this->solver_settings.inf_norm_conv ? "true" : "false");
+
     // create subscribers
     this->imu_sub = this->create_subscription<sensor_msgs::msg::Imu>(
         this->imu_topic, 10, std::bind(&SVSE_MHE_Node::imu_callback, this, std::placeholders::_1));
@@ -128,9 +137,8 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->msmt_pub = this->create_publisher<zono_msgs::msg::PointStamped>(this->msmt_logging_topic, 10);
 
     // initialize buffers
-    this->acc_buffer.init(this->horizon+1); // buffer size for acceleration measurements
-    this->vel_buffer.init(this->horizon+1); // buffer size for velocity measurements
-    this->pos_buffer.init(this->horizon+1); // buffer size for position measurements
+    this->Bu_buffer.init(this->horizon+1); // buffer size for inputs B*u
+    this->y_buffer.init(this->horizon+1); // buffer size for measurements
 
     // build dynamics matrices
     std::vector<Eigen::Triplet<double>> triplets;
@@ -152,10 +160,6 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     triplets.emplace_back(3, 1, this->loop_time);
     this->B.setFromTriplets(triplets.begin(), triplets.end());
     triplets.clear();
-
-    Eigen::MatrixXd BTB_dense = Eigen::MatrixXd(B.transpose()*B);
-    Eigen::MatrixXd BTB_inv = BTB_dense.inverse();
-    this->BTBinv = BTB_inv.sparseView();
 
     // build cost function matrices
     this->Pinv_mN.resize(nx, nx);
@@ -208,41 +212,50 @@ void SVSE_MHE_Node::core()
         RCLCPP_WARN(this->get_logger(), "Waiting for IMU, wheel feedback, and position data.");
         return;
     }
-    else if (this->first)
+
+    // process measurements
+    this->process_measurements();
+    this->publish_msmt(header);
+
+    if (this->first)
     {
-        auto Z_circle = ZonoOpt::make_regular_zono_2D(1, this->n_sides_circle, true);
-
         // init Z_mN
-        Eigen::Vector<double, 2> init_pos;
-        init_pos << this->latest_pose_msg->pose.pose.position.x, this->latest_pose_msg->pose.pose.position.y;
-        Eigen::SparseMatrix<double> R_xy(2, 2);
-        R_xy.insert(0, 0) = 2*std::sqrt(this->latest_pose_msg->pose.covariance[0]); // x covariance
-        R_xy.insert(1, 1) = 2*std::sqrt(this->latest_pose_msg->pose.covariance[7]); // y covariance
-        R_xy.makeCompressed();
-        auto Z_xy = ZonoOpt::affine_map(*Z_circle, R_xy, init_pos);
-
-        Eigen::Vector<double, 2> init_vel;
-        init_vel << this->vel_buffer.get_data().back().m_x, this->vel_buffer.get_data().back().m_y;
-        Eigen::SparseMatrix<double> R_xy_dot(2, 2);
-        R_xy_dot.insert(0, 0) = 2*this->vel_buffer.get_data().back().sigma_x;
-        R_xy_dot.insert(1, 1) = 2*this->vel_buffer.get_data().back().sigma_y;
-        auto Z_xy_dot = ZonoOpt::affine_map(*Z_circle, R_xy_dot, init_vel);
-
-        this->Z_mN = ZonoOpt::cartesian_product(*Z_xy, *Z_xy_dot);
+        this->Z_mN = ZonoOpt::minkowski_sum(this->y_buffer.get_data().back().m_pt, *this->y_buffer.get_data().back().m_uncertainty_set);
 
         // logging
         RCLCPP_INFO_STREAM(this->get_logger(), "First messages received, Z_mN = \n" << *this->Z_mN);
 
         // init
-        this->count = 0;
+        this->count = 1; // don't compute bounding box on first iteration
         this->first = false;
     }
+    else
+    {
+        ++this->count;
+    }
 
-    // increment count
-    this->count++;
+    // SVSE / MHE core algorithm
+    this->svse_mhe(start_time);
 
-    // process measurements
-    this->process_measurements();
+    // warnings / errors
+    if (this->infeasible)
+    {
+        RCLCPP_ERROR(this->get_logger(), "MHE is infeasible / SVSE is empty set");
+        return;
+    }
+
+    if (!this->converged)
+    {
+        RCLCPP_WARN(this->get_logger(), "MHE did not converge, iterations: %d", this->admm_iter);
+    }
+    else
+    {
+        RCLCPP_DEBUG(this->get_logger(), "MHE converged");
+    }
+
+    // publish SVSE and MHE
+    this->publish_svse(header);
+    this->publish_mhe(header);    
 
     // compute bounding box if necessary
     if (this->count % this->n_iter_bounding_box == 0)
@@ -262,29 +275,6 @@ void SVSE_MHE_Node::core()
 
         RCLCPP_INFO_STREAM(this->get_logger(), "Bounding box approximation computed, Z_mN = \n" << *this->Z_mN);
     }
-
-    // SVSE / MHE core algorithm
-    this->svse_mhe(start_time);
-
-    // warnings / errors
-    if (this->infeasible)
-    {
-        RCLCPP_ERROR(this->get_logger(), "MHE is infeasible / SVSE is empty set");
-        return;
-    }
-
-    if (!this->converged)
-    {
-        RCLCPP_WARN(this->get_logger(), "MHE did not converge");
-    }
-    else
-    {
-        RCLCPP_DEBUG(this->get_logger(), "MHE converged");
-    }
-
-    // publish SVSE and MHE
-    this->publish_svse(header);
-    this->publish_mhe(header);    
 }
 
 // subscriber callbacks
@@ -294,10 +284,57 @@ void SVSE_MHE_Node::imu_callback(const sensor_msgs::msg::Imu::SharedPtr msg)
     {
         // init heading
         this->delta_heading = quat_2_heading(msg->orientation) - this->state_init.psi;
+
+        // init count
+        this->imu_fbk_count = 0;
+
+        RCLCPP_INFO(this->get_logger(), "IMU calibration started");
     }
 
+    // store message pointer
     this->latest_imu_msg = msg;
     RCLCPP_DEBUG(this->get_logger(), "Received IMU data.");
+
+    // calibrate IMU if not yet completed
+    if (!this->imu_calibrated)
+    {
+        this->delta_ax_b += msg->linear_acceleration.x; // x acceleration in m/s^2
+        this->delta_ay_b += msg->linear_acceleration.y; // y acceleration in m/s^2
+
+        this->imu_fbk_count++;
+
+        if (this->imu_fbk_count >= this->n_imu_cal_cycles)
+        {
+            // finalize calibration
+            this->delta_ax_b /= this->n_imu_cal_cycles; // average x acceleration
+            this->delta_ay_b /= this->n_imu_cal_cycles; // average y acceleration
+
+            RCLCPP_INFO(this->get_logger(), "IMU calibration completed: delta_ax_b = %f, delta_ay_b = %f", 
+                        this->delta_ax_b, this->delta_ay_b);
+
+            // set calibrated flag
+            this->imu_calibrated = true;
+
+            // reset count
+            this->imu_fbk_count = 0;
+        }
+        return;
+    }
+
+    // get instantaneous accelerations
+    this->ax_b = msg->linear_acceleration.x - this->delta_ax_b; // x acceleration in m/s^2
+    this->ay_b = msg->linear_acceleration.y - this->delta_ay_b; // y acceleration in m/s^2
+
+    // clock off IMU feedback
+    this->imu_fbk_count++;
+    if (this->imu_fbk_count >= this->n_imu_fbk_cycles_per_iteration)
+    {
+        // reset count
+        this->imu_fbk_count = 0;
+
+        // call core function
+        this->core();
+    }
 }
 
 void SVSE_MHE_Node::wheel_fbk_callback(const control_msgs::msg::DynamicJointState::SharedPtr msg)
@@ -353,43 +390,12 @@ void SVSE_MHE_Node::wheel_fbk_callback(const control_msgs::msg::DynamicJointStat
     const double vl = ((wheel_velocities[1] + wheel_velocities[3]) / 2.0)*(this->wheel_diam / 2.0); // left wheels
 
     // total linear velocity
-    const double vx_b_k = (vr + vl) / 2.0; // average of right and left wheels
-
-    // rotational velocity
-    const double w_k = (vr - vl) / this->dist_between_wheels; 
-    
-    // filter wheel velocities
-    const double tau_f = this->wheel_fbk_filter_time_const;
-    const double dt = 1/this->wheel_fbk_freq;
-    const double vx_b_f_k = (1/(2*tau_f + dt))*((2*tau_f-dt)*this->vx_b_f_km1 + dt*(vx_b_k + this->vx_b_km1));
-
-    // differentiate wheel velocities
-    this->ax_b_f_k = (vx_b_f_k - this->vx_b_f_km1) / dt; // filtered body frame acceleration in x direction
-    this->ay_b_f_k = w_k * vx_b_f_k; // filtered body frame acceleration in y direction
-
-    // increment
-    this->vx_b_km1 = vx_b_k;
-    this->vx_b_f_km1 = vx_b_f_k;
+    this->vx_b = (vr + vl) / 2.0; // average of right and left wheels
 
     // store message
     this->latest_wheel_fbk_msg = msg;
 
-    RCLCPP_DEBUG_STREAM(this->get_logger(), "Wheel feedback received: "
-        << "vx_b_k = " << vx_b_k << ", "
-        << "w_k = " << w_k << ", "
-        << "ax_b_f_k = " << this->ax_b_f_k << ", "
-        << "ay_b_f_k = " << this->ay_b_f_k);
-
-    // clock off wheel feedback
-    this->wheel_fbk_count++;
-    if (this->wheel_fbk_count >= this->n_wheel_fbk_cycles_per_iteration)
-    {
-        // reset count
-        this->wheel_fbk_count = 0;
-
-        // call core function
-        this->core();
-    }
+    RCLCPP_DEBUG_STREAM(this->get_logger(), "Wheel feedback received: vx_b = " << this->vx_b);
 }
 
 void SVSE_MHE_Node::pose_callback(const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg)
@@ -426,16 +432,18 @@ void SVSE_MHE_Node::publish_mhe(const std_msgs::msg::Header& header) const
     RCLCPP_DEBUG(this->get_logger(), "Published MHE.");
 }
 
-void SVSE_MHE_Node::publish_msmt(double vx, double vy, double ax, double ay) const
+void SVSE_MHE_Node::publish_msmt(const std_msgs::msg::Header& header) const
 {
     zono_msgs::msg::PointStamped msg;
-    msg.header.stamp = this->now();
-    msg.header.frame_id = "world";
-    msg.point.c = {vx, vy, ax, ay};
+    msg.header = header;
+
+    Eigen::VectorXd y_p = this->y_buffer.get_data().back().m_pt.get_c();
+    Eigen::VectorXd Bu_p = this->Bu_buffer.get_data().back().m_pt.get_c();
+    msg.point.c = {y_p(0), y_p(1), y_p(2), y_p(3), Bu_p(0), Bu_p(1), Bu_p(2), Bu_p(3)};
 
     this->msmt_pub->publish(msg);
-    RCLCPP_DEBUG(this->get_logger(), "Published measurement: vx = %f, vy = %f, ax = %f, ay = %f",
-                 vx, vy, ax, ay);
+    RCLCPP_DEBUG(this->get_logger(), "Published measurement: x = %f, y = %f, xdot = %f, ydot = %f, Bu[0] = %f, Bu[1] = %f, Bu[2] = %f, Bu[3] = %f",
+                y_p(0), y_p(1), y_p(2), y_p(3), Bu_p(0), Bu_p(1), Bu_p(2), Bu_p(3));
 }
 
 // core functions
@@ -443,80 +451,155 @@ void SVSE_MHE_Node::process_measurements()
 {
     // get heading
     double psi = quat_2_heading(this->latest_imu_msg->orientation) - this->delta_heading; // heading in radians
-    if (psi > M_PI)
+    while (psi < -M_PI || psi > M_PI)
     {
-        psi -= 2 * M_PI;
-    }
-    else if (psi < -M_PI)
-    {
-        psi += 2 * M_PI;
+        if (psi < -M_PI)
+        {
+            psi += 2 * M_PI;
+        }
+        if (psi > M_PI)
+        {
+            psi -= 2 * M_PI;
+        }
     }
 
     const double s_psi = std::sin(psi);
     const double c_psi = std::cos(psi);
+    Eigen::SparseMatrix<double> R_psi(2, 2);
+    R_psi.insert(0, 0) = c_psi;
+    R_psi.insert(0, 1) = -s_psi;
+    R_psi.insert(1, 0) = s_psi;
+    R_psi.insert(1, 1) = c_psi;
+    R_psi.makeCompressed();
 
-    // get linear acceleration
-    const double xddot = this->ax_b_f_k * c_psi - this->ay_b_f_k * s_psi  ; // transform to x/y frame
-    const double yddot = this->ax_b_f_k * s_psi + this->ay_b_f_k * c_psi;
+    // max errors in cos(psi) and sin(psi)
+    const double psi_max_error = this->state_init.e_psi_max + this->imu_orientation_max_error;
+    const ZonoOpt::detail::Interval cos_psi_interval = sine_interval(psi, psi_max_error, true);
+    const ZonoOpt::detail::Interval sin_psi_interval = sine_interval(psi, psi_max_error, false);
+    const ZonoOpt::detail::Interval e_cos_psi_interval = cos_psi_interval - ZonoOpt::detail::Interval(c_psi, c_psi);
+    const ZonoOpt::detail::Interval e_sin_psi_interval = sin_psi_interval - ZonoOpt::detail::Interval(s_psi, s_psi);
 
-    // get linear velocity
-    const double xdot = this->vx_b_f_km1 * c_psi;
-    const double ydot = this->vx_b_f_km1 * s_psi;
 
-    // get linear acceleration and velocity covariances (assumed independent)
-    const double sigma_ax2 = std::pow((this->wheel_velocity_max_error/2)*this->wheel_fbk_freq, 2);
-    const double sigma_ay2 = 2 * std::pow(this->vx_b_f_km1/this->dist_between_wheels, 2) * std::pow(this->wheel_velocity_max_error/2, 2);
-    const double sigma_vx2 = std::pow(this->wheel_velocity_max_error/2, 2);
-    const double sigma_vy2 = 0;
+    /* POSITION */
 
-    // heading covariance
-    const double sigma_psi_sampling = this->latest_imu_msg->angular_velocity.z / this->imu_fbk_freq; // estimated uncertainty due to message sampling
-    const double sigma_psi2 = this->latest_imu_msg->orientation_covariance[8] + std::pow(this->state_init.e_psi_max/2, 2) + std::pow(sigma_psi_sampling/2, 2);
+    // position as point
+    Eigen::Vector2d pos_w_k;
+    pos_w_k << this->latest_pose_msg->pose.pose.position.x, this->latest_pose_msg->pose.pose.position.y;
+    const ZonoOpt::Point P_pos_w (pos_w_k);
 
-    // transform into x/y frame
-    double sigma_xddot = std::sqrt(
-        std::pow(c_psi, 2) * sigma_ax2 +
-        std::pow(s_psi, 2) * sigma_ay2 +
-        (std::pow(this->ax_b_f_k*s_psi, 2) + std::pow(this->ay_b_f_k*c_psi, 2)) * sigma_psi2
-    ) + this->acceleration_max_model_error;
+    // position uncertainty set
+    const auto Z_circle = ZonoOpt::make_regular_zono_2D(1, this->n_sides_circle, true);
+    Eigen::SparseMatrix<double> R_pos_2sigma (2, 2);
+    R_pos_2sigma.insert(0, 0) = 2*std::sqrt(this->latest_pose_msg->pose.covariance[0]); // x covariance
+    R_pos_2sigma.insert(1, 1) = 2*std::sqrt(this->latest_pose_msg->pose.covariance[7]); // y covariance
+    R_pos_2sigma.makeCompressed();
+    const auto V_pos_w = ZonoOpt::affine_map(*Z_circle, R_pos_2sigma);
 
-    double sigma_yddot = std::sqrt(
-        std::pow(s_psi, 2) * sigma_ax2 +
-        std::pow(c_psi, 2) * sigma_ay2 +
-        (std::pow(this->ax_b_f_k*c_psi, 2) + std::pow(this->ay_b_f_k*s_psi, 2)) * sigma_psi2
-    ) + this->acceleration_max_model_error;
+    // position inverse covariance
+    Eigen::SparseMatrix<double> Rinv_pos_w (2, 2);
+    Rinv_pos_w.insert(0, 0) = 1 / this->latest_pose_msg->pose.covariance[0];
+    Rinv_pos_w.insert(1, 1) = 1 / this->latest_pose_msg->pose.covariance[7];
+    Rinv_pos_w.makeCompressed();
 
-    double sigma_xdot = std::max(std::sqrt(
-        std::pow(c_psi, 2) * sigma_vx2 +
-        std::pow(s_psi, 2) * sigma_vy2 +
-        std::pow(this->vx_b_f_km1*s_psi, 2) * sigma_psi2
-    ), this->wheel_velocity_min_error);
 
-    double sigma_ydot = std::max(std::sqrt(
-        std::pow(s_psi, 2) * sigma_vx2 +
-        std::pow(c_psi, 2) * sigma_vy2 +
-        std::pow(this->vx_b_f_km1*c_psi, 2) * sigma_psi2
-    ), this->wheel_velocity_min_error);
+    /* VELOCITY */
 
-    // push measurements and covariances to buffers
-    this->acc_buffer.push({xddot, yddot, sigma_xddot, sigma_yddot});
-    this->vel_buffer.push({xdot, ydot, sigma_xdot, sigma_ydot});
-    this->pos_buffer.push({
-        this->latest_pose_msg->pose.pose.position.x,
-        this->latest_pose_msg->pose.pose.position.y,
-        std::sqrt(this->latest_pose_msg->pose.covariance[0]),
-        std::sqrt(this->latest_pose_msg->pose.covariance[7])
-    });
+    // max errors in velocity
+    const ZonoOpt::detail::Interval evx_interval (
+        -this->wheel_velocity_max_error, this->wheel_velocity_max_error
+    );
+    const ZonoOpt::detail::Interval evy_interval (
+        -this->eps_wheel_velocity, this->eps_wheel_velocity
+    );
 
-    // publish measurements for logging purposes
-    this->publish_msmt(xdot, ydot, xddot, yddot);
+    // max velocity errors in global frame
+    const ZonoOpt::detail::Interval e_xdot_interval = e_cos_psi_interval * evx_interval - e_sin_psi_interval * evy_interval;
+    const ZonoOpt::detail::Interval e_ydot_interval = e_sin_psi_interval * evx_interval + e_cos_psi_interval * evy_interval;
+    Eigen::Vector2d e_v_min, e_v_max;
+    e_v_min << e_xdot_interval.get_y_min(), e_ydot_interval.get_y_min();
+    e_v_max << e_xdot_interval.get_y_max(), e_ydot_interval.get_y_max();
+    const auto E_v = ZonoOpt::interval_2_zono(e_v_min, e_v_max);
 
-    // logging
-    RCLCPP_DEBUG(this->get_logger(), "Processed measurements: xddot = %f, yddot = %f, xdot = %f, ydot = %f",
-         xddot, yddot, xdot, ydot);
-    RCLCPP_DEBUG(this->get_logger(), "Covariances: sigma_xddot = %f, sigma_yddot = %f, sigma_xdot = %f, sigma_ydot = %f",
-                sigma_xddot, sigma_yddot, sigma_xdot, sigma_ydot);
-    RCLCPP_DEBUG(this->get_logger(), "Heading: psi = %f [deg], sigma_psi = %f [deg]", psi*180/M_PI, std::sqrt(sigma_psi2)*180/M_PI);
+    // get global frame velocity as Point object
+    Eigen::Vector2d v_b_k;
+    v_b_k << this->vx_b, 0; // body frame velocity
+    const ZonoOpt::Point P_v_b (v_b_k);
+    const auto P_v_w = ZonoOpt::affine_map(P_v_b, R_psi);
+    const ZonoOpt::Point P_v_w_pt = *dynamic_cast<const ZonoOpt::Point*>(P_v_w.get());
+
+    // body frame velocity uncertainty set
+    Eigen::Vector2d e_v_b_min, e_v_b_max;
+    e_v_b_min << evx_interval.get_y_min(), evy_interval.get_y_min();
+    e_v_b_max << evx_interval.get_y_max(), evy_interval.get_y_max();
+    const auto V_v_b = ZonoOpt::interval_2_zono(e_v_b_min, e_v_b_max);
+
+    // world frame velocity uncertainty set
+    const auto V_v_w = ZonoOpt::minkowski_sum(*ZonoOpt::affine_map(*V_v_b, R_psi), *E_v);
+
+    // inverse covariance matrix
+    Eigen::SparseMatrix<double> R_v_b (2, 2);
+    R_v_b.insert(0, 0) = std::pow((evx_interval.y_max()-evx_interval.y_min())/4, 2);
+    R_v_b.insert(1, 1) = std::pow((evy_interval.y_max()-evy_interval.y_min())/4, 2);
+
+    R_v_b.makeCompressed();
+
+    Eigen::SparseMatrix<double> Rinv_v_w = (R_psi.transpose() * R_v_b * R_psi).toDense().inverse().sparseView();
+
+    // push to buffer
+    ZonoOpt::Point P_y = *dynamic_cast<const ZonoOpt::Point*>(ZonoOpt::cartesian_product(P_pos_w, *P_v_w).get());
+    const ZonoOpt::ZonoPtr V_w = ZonoOpt::cartesian_product(*V_pos_w, *V_v_w);
+    this->y_buffer.push(MeasurementZono(P_y, V_w, diag<double>({&Rinv_pos_w, &Rinv_v_w})));
+
+
+    /* ACCELERATION */
+
+    // max errors in acceleration
+    const ZonoOpt::detail::Interval e_ax_interval (
+        -this->acceleration_max_uncertainty, this->acceleration_max_uncertainty
+    );
+    const ZonoOpt::detail::Interval e_ay_interval (
+        -this->acceleration_max_uncertainty, this->acceleration_max_uncertainty
+    );
+
+    // max acceleration errors in global frame
+    const ZonoOpt::detail::Interval e_xddot_interval = e_cos_psi_interval * e_ax_interval - e_sin_psi_interval * e_ay_interval;
+    const ZonoOpt::detail::Interval e_yddot_interval = e_sin_psi_interval * e_ax_interval + e_cos_psi_interval * e_ay_interval;
+    Eigen::Vector2d e_a_min, e_a_max;
+    e_a_min << e_xddot_interval.get_y_min(), e_yddot_interval.get_y_min();
+    e_a_max << e_xddot_interval.get_y_max(), e_yddot_interval.get_y_max();
+    const auto E_a = ZonoOpt::interval_2_zono(e_a_min, e_a_max);
+
+    // get global frame acceleration as Point object
+    Eigen::Vector2d a_b_k;
+    a_b_k << this->ax_b, this->ay_b; // body frame acceleration
+    const ZonoOpt::Point P_a_b (a_b_k);
+    const auto P_a_w = ZonoOpt::affine_map(P_a_b, R_psi);
+
+    // get Bu
+    ZonoOpt::Point Bu_pt = *dynamic_cast<const ZonoOpt::Point*>(ZonoOpt::affine_map(*P_a_w, this->B).get());
+
+    // body frame acceleration uncertainty set
+    Eigen::Vector2d e_a_b_min, e_a_b_max;
+    e_a_b_min << e_ax_interval.get_y_min(), e_ay_interval.get_y_min();
+    e_a_b_max << e_ax_interval.get_y_max(), e_ay_interval.get_y_max();
+    const auto W_b = ZonoOpt::interval_2_zono(e_a_b_min, e_a_b_max);
+
+    // world frame acceleration uncertainty set
+    const auto W_w = ZonoOpt::minkowski_sum(*ZonoOpt::affine_map(*W_b, R_psi), *E_a);
+
+    // get Bu uncertainty set
+    const auto W_Bu = ZonoOpt::affine_map(*W_w, this->B);
+
+    // inverse covariance matrix
+    Eigen::SparseMatrix<double> sigma_a_b (2, 2);
+    sigma_a_b.insert(0, 0) = (e_ax_interval.y_max()-e_ax_interval.y_min())/4;
+    sigma_a_b.insert(1, 1) = (e_ay_interval.y_max()-e_ay_interval.y_min())/4;
+    sigma_a_b.makeCompressed();
+
+    Eigen::SparseMatrix<double> Qinv = (sigma_a_b.transpose()*R_psi.transpose()*this->B.transpose()*this->B*R_psi*sigma_a_b).toDense().inverse().sparseView();
+
+    // push to buffer
+    this->Bu_buffer.push(MeasurementZono(Bu_pt, W_Bu, Qinv));
 }
 
 void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_resolution_clock>& start_time)
@@ -524,7 +607,7 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
     // build SVSE / MHE, implementation follows from mhe_example.py in ZonoOpt
 
     // number of time steps
-    const int N = this->acc_buffer.get_size() - 1; // number of measurements minus one for the initial state
+    const int N = this->Bu_buffer.get_size() - 1; // number of measurements minus one for the initial state
 
     // init indexing
     std::vector<std::vector<int>> idx_x, idx_w;
@@ -543,86 +626,45 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
     std::vector<double> q_vec;
     for (int i=0; i<nx; ++i)
         q_vec.push_back(0);
-
-    // approx circle
-    auto Z_circle = ZonoOpt::make_regular_zono_2D(1, this->n_sides_circle, true);
     
-    // reused matrices
-    Eigen::SparseMatrix<double> R_sc (2, 2);
-    Eigen::SparseMatrix<double> Qinv (nx, nx);
-    Eigen::SparseMatrix<double> Rinv (nx, nx);
-    R_sc.setIdentity();
-    Qinv.setIdentity();
-    Rinv.setIdentity();
-
+    // reused objects
     Eigen::SparseMatrix<double> mI (nx, nx);
     mI.setIdentity();
     mI = -1*mI;
 
-    std::vector<Eigen::Triplet<double>> triplets;
-
     // loop through time steps to build up conzono and cost
     for (int k=-N; k<0; ++k)
     {
-        // get acceleration
-        const auto acc = this->acc_buffer.get_data().at(k + N);
+        // get Bu data
+        const MeasurementZono* Bu_data = &this->Bu_buffer.get_data().at(k + N);
 
         // control input
-        Eigen::VectorXd u_vec(2);
-        u_vec(0) = acc.m_x;
-        u_vec(1) = acc.m_y;
-        const ZonoOpt::Point u(u_vec);
-        const Eigen::SparseMatrix<double> mB = -this->B;
-        auto mBu = ZonoOpt::affine_map(u, mB);
+        const ZonoOpt::Point Bu = Bu_data->m_pt;
+        const auto mBu = ZonoOpt::affine_map(Bu, mI);
 
-        // process noise bounds and covariance
-        R_sc.coeffRef(0, 0) = 2*acc.sigma_x;
-        R_sc.coeffRef(1, 1) = 2*acc.sigma_y;
-        const auto Wu = ZonoOpt::affine_map(*Z_circle, R_sc);
-        const auto W = ZonoOpt::affine_map(*Wu, this->B);
+        // process noise covariance
+        Eigen::SparseMatrix<double> Qinv = Bu_data->inv_cov;
 
-        Eigen::SparseMatrix<double> sq_Qu_inv (2, 2);
-        sq_Qu_inv.coeffRef(0, 0) = 1/acc.sigma_x;
-        sq_Qu_inv.coeffRef(1, 1) = 1/acc.sigma_y;
-        Qinv = sq_Qu_inv.transpose()*this->BTBinv*sq_Qu_inv;
+        // get measurement data
+        const MeasurementZono* y_data = &this->y_buffer.get_data().at(k + N);
 
         // get measurements
-        const auto vel = this->vel_buffer.get_data().at(k + N + 1);
-        const auto pos = this->pos_buffer.get_data().at(k + N + 1);
-        Eigen::VectorXd y_vec (nx);
-        y_vec(0) = pos.m_x;
-        y_vec(1) = pos.m_y;
-        y_vec(2) = vel.m_x;
-        y_vec(3) = vel.m_y;
-        ZonoOpt::Point y(y_vec);
+        const ZonoOpt::Point y = y_data->m_pt;
 
-        // measurement noise bounds and covariance
-        R_sc.coeffRef(0, 0) = 2*vel.sigma_x;
-        R_sc.coeffRef(1, 1) = 2*vel.sigma_y;
-        auto V_vel = ZonoOpt::affine_map(*Z_circle, R_sc);
-
-        R_sc.coeffRef(0, 0) = 2*pos.sigma_x;
-        R_sc.coeffRef(1, 1) = 2*pos.sigma_y;
-        auto V_pos = ZonoOpt::affine_map(*Z_circle, R_sc);
-
-        const auto V = ZonoOpt::cartesian_product(*V_pos, *V_vel);
-
-        Rinv.coeffRef(0, 0) = 1/std::pow(pos.sigma_x, 2);
-        Rinv.coeffRef(1, 1) = 1/std::pow(pos.sigma_y, 2);
-        Rinv.coeffRef(2, 2) = 1/std::pow(vel.sigma_x, 2);
-        Rinv.coeffRef(3, 3) = 1/std::pow(vel.sigma_y, 2);
+        // measurement noise covariance
+        const Eigen::SparseMatrix<double> Rinv = y_data->inv_cov;
 
         // feasible set of states from S and measurement
-        const auto mV = ZonoOpt::affine_map(*V, mI);
+        const auto mV = ZonoOpt::affine_map(*y_data->m_uncertainty_set, mI);
         const auto y_mV = ZonoOpt::minkowski_sum(y, *mV);
         const auto Sy = ZonoOpt::intersection(*this->S, *y_mV);
 
         // propagate state and enforce constraints
-        Z = ZonoOpt::cartesian_product(*ZonoOpt::cartesian_product(*Z, *W), *Sy);
+        Z = ZonoOpt::cartesian_product(*ZonoOpt::cartesian_product(*Z, *Bu_data->m_uncertainty_set), *Sy);
         const int n_Z = Z->get_n();
 
         Eigen::SparseMatrix<double> AImI (nx, n_Z); // init
-        triplets.clear();
+        std::vector<Eigen::Triplet<double>> triplets;
         get_triplets_offset<double>(this->A, triplets, 0, n_Z-3*nx);
         for (int i=0; i<nx; ++i)
         {
@@ -643,7 +685,7 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
         {
             q_vec.push_back(0);
         }     
-        Eigen::VectorXd mRinv_y = -Rinv * y_vec;
+        Eigen::VectorXd mRinv_y = -Rinv * y.get_c();
         for (int i=0; i<nx; ++i)
         {
             q_vec.push_back(mRinv_y(i));
@@ -677,13 +719,14 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
 
     // solve
     ZonoOpt::OptSolution sol;
-    ZonoOpt::OptSettings settings; // default for now except for max time
+    ZonoOpt::OptSettings settings = this->solver_settings;
     settings.t_max = this->loop_time - std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::high_resolution_clock::now() - start_time).count()*1e-6;
     if (settings.t_max < 0)
     {
         RCLCPP_ERROR(this->get_logger(), "No time to run MHE, returning.");
         this->infeasible = true;
         this->converged = false;
+        this->admm_iter = 0;
         return;
     }
 
@@ -697,6 +740,7 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
         }
     }
     this->converged = sol.converged;
+    this->admm_iter = sol.iter;
 }
 
 

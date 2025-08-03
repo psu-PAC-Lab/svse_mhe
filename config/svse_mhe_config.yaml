@@ -1,26 +1,25 @@
 /svse_mhe/svse_mhe:
   ros__parameters:
     use_sim_time: true
-    n_wheel_fbk_cycles_per_iteration: 2 # number of wheel feedback cycles per SVSE/MHE iteration (clocking off wheel fbk)
+    n_imu_fbk_cycles_per_iteration: 2 # number of IMU feedback cycles per SVSE/MHE iteration (clocking off IMU fbk)
     horizon: 20 # MHE horizon
     n_sides_circle: 8 # number of sides for the circle approximation
     n_iter_bounding_box: 10 # use bounding box approximation every n_iter_bounding_box iterations
     imu_topic: "/imu_broadcaster/imu"
-    imu_fbk_req: 20.0 # frequency of IMU feedback messages [Hz]
+    imu_fbk_freq: 20.0 # frequency of IMU feedback messages [Hz]
+    imu_orientation_max_error: 0.087 # max error for IMU orientation [rad]
+    n_imu_cal_cycles: 20 # number of IMU calibration cycles
     wheel_fbk_topic: "/dynamic_joint_states"
-    wheel_fbk_freq: 20.0 # frequency of wheel feedback messages [Hz]
-    wheel_fbk_filter_time_const: 0.1 # [sec]
     wheel_names:
       fl: "fl_wheel_joint"
       fr: "fr_wheel_joint"
       rl: "rl_wheel_joint"
       rr: "rr_wheel_joint"
     wheel_velocity_name: "velocity"
-    wheel_velocity_max_error: 0.1 # max error for wheel velocity [m/s]
-    wheel_velocity_min_error: 0.01 # m/s
-    acceleration_max_model_error: 1.0 # m/s^2 
+    wheel_velocity_max_error: 0.25 # max error for wheel velocity (includes uncertainty due to sampling) [m/s]
+    eps_wheel_velocity: 0.001 # min wheel velocity uncertainty, >0 for numerical reasons [m/s]
+    acceleration_max_uncertainty: 3.0 # additive acceleration uncertainty (including discrete time dynamics) [m/s^2]
     wheel_diam: 0.084 # m
-    dist_between_wheels: 0.233 # m
     pose_topic: "/mocap/noisy_pose"
     svse_topic: "svse"
     mhe_topic: "mhe"
@@ -28,7 +27,7 @@
     Pinv_mN_diag: [0., 0., 0., 0.]
     state_init:
       psi: 0.0 # rad
-      e_psi_max: 0.35 # max error [rad]
+      e_psi_max: 0.175 # max error [rad]
     state_limits:
       x:
         min: 0.0 # m
@@ -37,7 +36,12 @@
         min: 0.0 # m
         max: 10.1 # m
       v: 
-        min: -1.0 # m/s
-        max: 1.0 # m/s
-    
+        min: -1.1 # m/s
+        max: 1.1 # m/s
+    solver_settings:
+      rho: 1.0
+      eps_dual: 0.01
+      eps_prim: 0.01
+      inf_norm_conv: false
+
     
