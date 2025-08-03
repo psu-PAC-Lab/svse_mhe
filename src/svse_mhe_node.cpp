@@ -234,25 +234,6 @@ void SVSE_MHE_Node::core()
         ++this->count;
     }
 
-    // compute bounding box if necessary
-    if (this->count % this->n_iter_bounding_box == 0)
-    {
-        // compute bounding box
-        RCLCPP_INFO(this->get_logger(), "Computing bounding box approximation...");
-        
-        try
-        {
-            this->Z_mN = this->Z_mN->bounding_box();
-        }
-        catch (std::exception& e)
-        {
-            RCLCPP_ERROR(this->get_logger(), "Error computing bounding box: %s", e.what());
-            return;
-        }
-
-        RCLCPP_INFO_STREAM(this->get_logger(), "Bounding box approximation computed, Z_mN = \n" << *this->Z_mN);
-    }
-
     // SVSE / MHE core algorithm
     this->svse_mhe(start_time);
 
@@ -275,6 +256,25 @@ void SVSE_MHE_Node::core()
     // publish SVSE and MHE
     this->publish_svse(header);
     this->publish_mhe(header);    
+
+    // compute bounding box if necessary
+    if (this->count % this->n_iter_bounding_box == 0)
+    {
+        // compute bounding box
+        RCLCPP_INFO(this->get_logger(), "Computing bounding box approximation...");
+        
+        try
+        {
+            this->Z_mN = this->Z_mN->bounding_box();
+        }
+        catch (std::exception& e)
+        {
+            RCLCPP_ERROR(this->get_logger(), "Error computing bounding box: %s", e.what());
+            return;
+        }
+
+        RCLCPP_INFO_STREAM(this->get_logger(), "Bounding box approximation computed, Z_mN = \n" << *this->Z_mN);
+    }
 }
 
 // subscriber callbacks
