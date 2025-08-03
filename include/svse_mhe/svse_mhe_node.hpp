@@ -153,6 +153,7 @@ class SVSE_MHE_Node : public rclcpp::Node
         std::string imu_topic = "imu";
         double imu_fbk_freq = 100.0; // frequency of IMU feedback messages [Hz]
         double imu_orientation_max_error = 0.1; // max error for IMU orientation [rad]
+        int n_imu_cal_cycles = 10; // number of IMU calibration cycles
         std::string wheel_fbk_topic = "wheel_fbk";
         std::string pose_topic = "pose";
         std::string svse_topic = "svse";
@@ -180,14 +181,16 @@ class SVSE_MHE_Node : public rclcpp::Node
         // internal variables
         double loop_time = 0.1; // default time step in seconds
         int count = 0, imu_fbk_count = 0; // iteration counts
+        bool imu_calibrated = false;
         double delta_heading=0; // heading delta
         bool first = true, infeasible=false, converged=true;
         int admm_iter = 0;
         MeasurementBuffer Bu_buffer, y_buffer;
         ZonoOpt::ZonoPtr Z_mN, Z_0, S;
-        Eigen::SparseMatrix<double> A, B, BTBinv, Pinv_mN;
+        Eigen::SparseMatrix<double> A, B, Pinv_mN;
         Eigen::Vector<double, nx> xhat;
         double vx_b, ax_b, ay_b;
+        double delta_ax_b=0, delta_ay_b=0; // delta accelerations (from calibration)
 
         // core functions
         void core();

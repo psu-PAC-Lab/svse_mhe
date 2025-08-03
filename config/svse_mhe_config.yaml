@@ -8,6 +8,7 @@
     imu_topic: "/imu_broadcaster/imu"
     imu_fbk_freq: 20.0 # frequency of IMU feedback messages [Hz]
     imu_orientation_max_error: 0.087 # max error for IMU orientation [rad]
+    n_imu_cal_cycles: 20 # number of IMU calibration cycles
     wheel_fbk_topic: "/dynamic_joint_states"
     wheel_names:
       fl: "fl_wheel_joint"

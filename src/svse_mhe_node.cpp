@@ -22,6 +22,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<std::string>("imu_topic", this->imu_topic);
     this->declare_parameter<double>("imu_fbk_freq", this->imu_fbk_freq);
     this->declare_parameter<double>("imu_orientation_max_error", this->imu_orientation_max_error);
+    this->declare_parameter<int>("n_imu_cal_cycles", this->n_imu_cal_cycles);
     this->declare_parameter<std::string>("wheel_fbk_topic", this->wheel_fbk_topic);
     this->declare_parameter<std::string>("wheel_names.fl", this->fl_wheel_name);
     this->declare_parameter<std::string>("wheel_names.fr", this->fr_wheel_name);
@@ -59,6 +60,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->get_parameter("imu_topic", this->imu_topic);
     this->get_parameter("imu_fbk_freq", this->imu_fbk_freq);
     this->get_parameter("imu_orientation_max_error", this->imu_orientation_max_error);
+    this->get_parameter("n_imu_cal_cycles", this->n_imu_cal_cycles);
     this->get_parameter("wheel_fbk_topic", this->wheel_fbk_topic);
     this->get_parameter("wheel_names.fl", this->fl_wheel_name);
     this->get_parameter("wheel_names.fr", this->fr_wheel_name);
@@ -91,7 +93,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->get_parameter("solver_settings.eps_prim", this->solver_settings.eps_prim);
     this->get_parameter("solver_settings.inf_norm_conv", this->solver_settings.inf_norm_conv);
 
-    this->loop_time = this->n_imu_fbk_cycles_per_iteration / this->wheel_fbk_freq; // loop time in seconds
+    this->loop_time = this->n_imu_fbk_cycles_per_iteration / this->imu_fbk_freq; // loop time in seconds
 
     // logging
     RCLCPP_INFO(this->get_logger(), "Number of IMU fbk cycles per iteration: %d", this->n_imu_fbk_cycles_per_iteration);
@@ -102,6 +104,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     RCLCPP_INFO(this->get_logger(), "IMU topic: %s", this->imu_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "IMU feedback frequency: %f Hz", this->imu_fbk_freq);
     RCLCPP_INFO(this->get_logger(), "IMU orientation max error: %f radians", this->imu_orientation_max_error);
+    RCLCPP_INFO(this->get_logger(), "Number of IMU calibration cycles: %d", this->n_imu_cal_cycles);
     RCLCPP_INFO(this->get_logger(), "Wheel feedback topic: %s", this->wheel_fbk_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Wheel names: %s, %s, %s, %s", 
                 this->fl_wheel_name.c_str(), this->fr_wheel_name.c_str(),
@@ -113,7 +116,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     RCLCPP_INFO(this->get_logger(), "Pose topic: %s", this->pose_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "SVSE topic: %s", this->svse_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "MHE topic: %s", this->mhe_topic.c_str());
-    RCLCPP_INFO(this->get_logger(), "Wheel velocity logging topic: %s", this->msmt_logging_topic.c_str());
+    RCLCPP_INFO(this->get_logger(), "Measurement logging topic: %s", this->msmt_logging_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Heading init: %f", this->state_init.psi);
     RCLCPP_INFO(this->get_logger(), "Heading init max error: %f", this->state_init.e_psi_max);
     RCLCPP_INFO(this->get_logger(), "Wheel diameter: %f m", this->wheel_diam);
@@ -281,17 +284,49 @@ void SVSE_MHE_Node::imu_callback(const sensor_msgs::msg::Imu::SharedPtr msg)
     {
         // init heading
         this->delta_heading = quat_2_heading(msg->orientation) - this->state_init.psi;
+
+        // init count
+        this->imu_fbk_count = 0;
+
+        RCLCPP_INFO(this->get_logger(), "IMU calibration started");
     }
 
+    // store message pointer
     this->latest_imu_msg = msg;
     RCLCPP_DEBUG(this->get_logger(), "Received IMU data.");
 
+    // calibrate IMU if not yet completed
+    if (!this->imu_calibrated)
+    {
+        this->delta_ax_b += msg->linear_acceleration.x; // x acceleration in m/s^2
+        this->delta_ay_b += msg->linear_acceleration.y; // y acceleration in m/s^2
+
+        this->imu_fbk_count++;
+
+        if (this->imu_fbk_count >= this->n_imu_cal_cycles)
+        {
+            // finalize calibration
+            this->delta_ax_b /= this->n_imu_cal_cycles; // average x acceleration
+            this->delta_ay_b /= this->n_imu_cal_cycles; // average y acceleration
+
+            RCLCPP_INFO(this->get_logger(), "IMU calibration completed: delta_ax_b = %f, delta_ay_b = %f", 
+                        this->delta_ax_b, this->delta_ay_b);
+
+            // set calibrated flag
+            this->imu_calibrated = true;
+
+            // reset count
+            this->imu_fbk_count = 0;
+        }
+        return;
+    }
+
     // TO DO
-    RCLCPP_INFO(this->get_logger(), "TO DO: get IMU zero acclerations, check coordinates on IMU");
+    RCLCPP_WARN(this->get_logger(), "TO DO: check coordinates on IMU");
 
     // get instantaneous accelerations
-    this->ax_b = msg->linear_acceleration.x; // x acceleration in m/s^2
-    this->ay_b = msg->linear_acceleration.y; // y acceleration in m/s^2
+    this->ax_b = msg->linear_acceleration.x - this->delta_ax_b; // x acceleration in m/s^2
+    this->ay_b = msg->linear_acceleration.y - this->delta_ay_b; // y acceleration in m/s^2
 
     // clock off IMU feedback
     this->imu_fbk_count++;
@@ -406,11 +441,12 @@ void SVSE_MHE_Node::publish_msmt(const std_msgs::msg::Header& header) const
     msg.header = header;
 
     Eigen::VectorXd y_p = this->y_buffer.get_data().back().m_pt.get_c();
-    msg.point.c = {y_p(0), y_p(1), y_p(2), y_p(3)};
+    Eigen::VectorXd Bu_p = this->Bu_buffer.get_data().back().m_pt.get_c();
+    msg.point.c = {y_p(0), y_p(1), y_p(2), y_p(3), Bu_p(0), Bu_p(1), Bu_p(2), Bu_p(3)};
 
     this->msmt_pub->publish(msg);
-    RCLCPP_DEBUG(this->get_logger(), "Published measurement: x = %f, y = %f, xdot = %f, ydot = %f",
-                y_p(0), y_p(1), y_p(2), y_p(3));
+    RCLCPP_DEBUG(this->get_logger(), "Published measurement: x = %f, y = %f, xdot = %f, ydot = %f, Bu[0] = %f, Bu[1] = %f, Bu[2] = %f, Bu[3] = %f",
+                y_p(0), y_p(1), y_p(2), y_p(3), Bu_p(0), Bu_p(1), Bu_p(2), Bu_p(3));
 }
 
 // core functions
