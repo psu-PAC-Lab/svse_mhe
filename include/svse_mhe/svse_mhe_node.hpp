@@ -148,14 +148,12 @@ class SVSE_MHE_Node : public rclcpp::Node
         void publish_msmt(const std_msgs::msg::Header& header) const;
 
         // parameters
-        int n_wheel_fbk_cycles_per_iteration = 1; // number of wheel feedback cycles per iteration
+        int n_imu_fbk_cycles_per_iteration = 1; // number of wheel feedback cycles per iteration
         StateInit state_init;
         std::string imu_topic = "imu";
         double imu_fbk_freq = 100.0; // frequency of IMU feedback messages [Hz]
         double imu_orientation_max_error = 0.1; // max error for IMU orientation [rad]
         std::string wheel_fbk_topic = "wheel_fbk";
-        double wheel_fbk_freq = 10.0; // frequency of wheel feedback messages [Hz]
-        double wheel_fbk_filter_time_const = 0.1; // [sec]
         std::string pose_topic = "pose";
         std::string svse_topic = "svse";
         std::string mhe_topic = "mhe";
@@ -167,12 +165,11 @@ class SVSE_MHE_Node : public rclcpp::Node
         std::string wheel_velocity_name = "velocity"; // name of the wheel velocity in dynamic joint states
         double wheel_velocity_max_error = 0;
         double eps_wheel_velocity = 1e-3; // minimum uncertainty as fraction of max uncertainty for numerical stability
-        double acceleration_model_uncertainty = 0.0; // additive uncertainty to account for model error [m/s^2]
+        double acceleration_max_uncertainty = 0.0; // additive uncertainty to account for model error [m/s^2]
         int horizon = 15; // mhe horizon 
         int n_sides_circle = 8; // number of sides for the circle approximation
         int n_iter_bounding_box = 10; // use bounding box approximation every n_iter_bounding_box iterations
-        double wheel_diam = 1, dist_between_wheels = 1; // wheel diameter and distance between wheels in meters
-        double omega_max_abs = 0;
+        double wheel_diam = 1; // wheel diameter in meters
         ZonoOpt::OptSettings solver_settings; // solver settings
 
         // fields
@@ -182,7 +179,7 @@ class SVSE_MHE_Node : public rclcpp::Node
 
         // internal variables
         double loop_time = 0.1; // default time step in seconds
-        int count = 0, wheel_fbk_count = 0; // iteration counts
+        int count = 0, imu_fbk_count = 0; // iteration counts
         double delta_heading=0; // heading delta
         bool first = true, infeasible=false, converged=true;
         int admm_iter = 0;
@@ -190,7 +187,7 @@ class SVSE_MHE_Node : public rclcpp::Node
         ZonoOpt::ZonoPtr Z_mN, Z_0, S;
         Eigen::SparseMatrix<double> A, B, BTBinv, Pinv_mN;
         Eigen::Vector<double, nx> xhat;
-        double vx_b_km1=0, vx_b_f_km1=0, ax_b_f_km1=0, ay_b_f_km1=0; // wheel velocity and acceleration variables
+        double vx_b, ax_b, ay_b;
 
         // core functions
         void core();

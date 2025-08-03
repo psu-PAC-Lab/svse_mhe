@@ -14,7 +14,7 @@ int main(int argc, char **argv)
 SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
 {
     // declare parameters
-    this->declare_parameter<int>("n_wheel_fbk_cycles_per_iteration", this->n_wheel_fbk_cycles_per_iteration);
+    this->declare_parameter<int>("n_imu_fbk_cycles_per_iteration", this->n_imu_fbk_cycles_per_iteration);
     this->declare_parameter<int>("horizon", this->horizon);
     this->declare_parameter<int>("n_sides_circle", this->n_sides_circle);
     this->declare_parameter<int>("n_iter_bounding_box", this->n_iter_bounding_box);
@@ -23,8 +23,6 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<double>("imu_fbk_freq", this->imu_fbk_freq);
     this->declare_parameter<double>("imu_orientation_max_error", this->imu_orientation_max_error);
     this->declare_parameter<std::string>("wheel_fbk_topic", this->wheel_fbk_topic);
-    this->declare_parameter<double>("wheel_fbk_freq", this->wheel_fbk_freq);
-    this->declare_parameter<double>("wheel_fbk_filter_time_const", this->wheel_fbk_filter_time_const);
     this->declare_parameter<std::string>("wheel_names.fl", this->fl_wheel_name);
     this->declare_parameter<std::string>("wheel_names.fr", this->fr_wheel_name);
     this->declare_parameter<std::string>("wheel_names.rl", this->rl_wheel_name);
@@ -32,7 +30,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<std::string>("wheel_velocity_name", this->wheel_velocity_name);
     this->declare_parameter<double>("wheel_velocity_max_error", this->wheel_velocity_max_error);
     this->declare_parameter<double>("eps_wheel_velocity", this->eps_wheel_velocity);
-    this->declare_parameter<double>("acceleration_model_uncertainty", this->acceleration_model_uncertainty);
+    this->declare_parameter<double>("acceleration_max_uncertainty", this->acceleration_max_uncertainty);
     this->declare_parameter<std::string>("pose_topic", this->pose_topic);
     this->declare_parameter<std::string>("svse_topic", this->svse_topic);
     this->declare_parameter<std::string>("mhe_topic", this->mhe_topic);
@@ -48,14 +46,13 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<double>("state_limits.omega.min", 0.0); // rad/s
     this->declare_parameter<double>("state_limits.omega.max", 0.0); // rad/s
     this->declare_parameter<double>("wheel_diam", this->wheel_diam);
-    this->declare_parameter<double>("dist_between_wheels", this->dist_between_wheels);
     this->declare_parameter<double>("solver_settings.rho", this->solver_settings.rho);
     this->declare_parameter<double>("solver_settings.eps_dual", this->solver_settings.eps_dual);
     this->declare_parameter<double>("solver_settings.eps_prim", this->solver_settings.eps_prim);
     this->declare_parameter<bool>("solver_settings.inf_norm_conv", this->solver_settings.inf_norm_conv);
 
     // get parameters
-    this->get_parameter("n_wheel_fbk_cycles_per_iteration", this->n_wheel_fbk_cycles_per_iteration);
+    this->get_parameter("n_imu_fbk_cycles_per_iteration", this->n_imu_fbk_cycles_per_iteration);
     this->get_parameter("horizon", this->horizon);
     this->get_parameter("n_sides_circle", this->n_sides_circle);
     this->get_parameter("n_iter_bounding_box", this->n_iter_bounding_box);
@@ -63,8 +60,6 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->get_parameter("imu_fbk_freq", this->imu_fbk_freq);
     this->get_parameter("imu_orientation_max_error", this->imu_orientation_max_error);
     this->get_parameter("wheel_fbk_topic", this->wheel_fbk_topic);
-    this->get_parameter("wheel_fbk_freq", this->wheel_fbk_freq);
-    this->get_parameter("wheel_fbk_filter_time_const", this->wheel_fbk_filter_time_const);
     this->get_parameter("wheel_names.fl", this->fl_wheel_name);
     this->get_parameter("wheel_names.fr", this->fr_wheel_name);
     this->get_parameter("wheel_names.rl", this->rl_wheel_name);
@@ -72,7 +67,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->get_parameter("wheel_velocity_name", this->wheel_velocity_name);
     this->get_parameter("wheel_velocity_max_error", this->wheel_velocity_max_error);
     this->get_parameter("eps_wheel_velocity", this->eps_wheel_velocity);
-    this->get_parameter("acceleration_model_uncertainty", this->acceleration_model_uncertainty);
+    this->get_parameter("acceleration_max_uncertainty", this->acceleration_max_uncertainty);
     this->get_parameter("pose_topic", this->pose_topic);
     this->get_parameter("svse_topic", this->svse_topic);
     this->get_parameter("mhe_topic", this->mhe_topic);
@@ -80,30 +75,26 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->get_parameter("state_init.psi", this->state_init.psi);
     this->get_parameter("state_init.e_psi_max", this->state_init.e_psi_max);
     this->get_parameter("wheel_diam", this->wheel_diam);
-    this->get_parameter("dist_between_wheels", this->dist_between_wheels);
 
     std::vector<double> Pinv_mN_diag;
     this->get_parameter("Pinv_mN_diag", Pinv_mN_diag);
 
-    double x_min, x_max, y_min, y_max, v_min, v_max, omega_min, omega_max;
+    double x_min, x_max, y_min, y_max, v_min, v_max;
     this->get_parameter("state_limits.x.min", x_min);
     this->get_parameter("state_limits.x.max", x_max);
     this->get_parameter("state_limits.y.min", y_min);
     this->get_parameter("state_limits.y.max", y_max);
     this->get_parameter("state_limits.v.min", v_min);
     this->get_parameter("state_limits.v.max", v_max);
-    this->get_parameter("state_limits.omega.min", omega_min);
-    this->get_parameter("state_limits.omega.max", omega_max);
     this->get_parameter("solver_settings.rho", this->solver_settings.rho);
     this->get_parameter("solver_settings.eps_dual", this->solver_settings.eps_dual);
     this->get_parameter("solver_settings.eps_prim", this->solver_settings.eps_prim);
     this->get_parameter("solver_settings.inf_norm_conv", this->solver_settings.inf_norm_conv);
 
-    this->loop_time = this->n_wheel_fbk_cycles_per_iteration / this->wheel_fbk_freq; // loop time in seconds
-    this->omega_max_abs = std::max(std::abs(omega_min), std::abs(omega_max));
+    this->loop_time = this->n_imu_fbk_cycles_per_iteration / this->wheel_fbk_freq; // loop time in seconds
 
     // logging
-    RCLCPP_INFO(this->get_logger(), "Number of wheel fbk cycles per iteration: %d", this->n_wheel_fbk_cycles_per_iteration);
+    RCLCPP_INFO(this->get_logger(), "Number of IMU fbk cycles per iteration: %d", this->n_imu_fbk_cycles_per_iteration);
     RCLCPP_INFO(this->get_logger(), "Loop time: %f seconds", this->loop_time);
     RCLCPP_INFO(this->get_logger(), "MHE horizon: %d", this->horizon);
     RCLCPP_INFO(this->get_logger(), "Number of sides for circle approximation: %d", this->n_sides_circle);
@@ -112,15 +103,13 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     RCLCPP_INFO(this->get_logger(), "IMU feedback frequency: %f Hz", this->imu_fbk_freq);
     RCLCPP_INFO(this->get_logger(), "IMU orientation max error: %f radians", this->imu_orientation_max_error);
     RCLCPP_INFO(this->get_logger(), "Wheel feedback topic: %s", this->wheel_fbk_topic.c_str());
-    RCLCPP_INFO(this->get_logger(), "Wheel feedback frequency: %f Hz", this->wheel_fbk_freq);
-    RCLCPP_INFO(this->get_logger(), "Wheel feedback filter time constant: %f seconds", this->wheel_fbk_filter_time_const);
     RCLCPP_INFO(this->get_logger(), "Wheel names: %s, %s, %s, %s", 
                 this->fl_wheel_name.c_str(), this->fr_wheel_name.c_str(),
                 this->rl_wheel_name.c_str(), this->rr_wheel_name.c_str());
     RCLCPP_INFO(this->get_logger(), "Wheel velocity name: %s", this->wheel_velocity_name.c_str());
     RCLCPP_INFO(this->get_logger(), "Wheel velocity max error: %f", this->wheel_velocity_max_error);
     RCLCPP_INFO(this->get_logger(), "eps_wheel_velocity: %f", this->eps_wheel_velocity);
-    RCLCPP_INFO(this->get_logger(), "Acceleration model uncertainty: %f", this->acceleration_model_uncertainty);
+    RCLCPP_INFO(this->get_logger(), "Acceleration model uncertainty: %f", this->acceleration_max_uncertainty);
     RCLCPP_INFO(this->get_logger(), "Pose topic: %s", this->pose_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "SVSE topic: %s", this->svse_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "MHE topic: %s", this->mhe_topic.c_str());
@@ -128,8 +117,6 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     RCLCPP_INFO(this->get_logger(), "Heading init: %f", this->state_init.psi);
     RCLCPP_INFO(this->get_logger(), "Heading init max error: %f", this->state_init.e_psi_max);
     RCLCPP_INFO(this->get_logger(), "Wheel diameter: %f m", this->wheel_diam);
-    RCLCPP_INFO(this->get_logger(), "Distance between wheels: %f m", this->dist_between_wheels);
-    RCLCPP_INFO(this->get_logger(), "Max vehicle angular velocity: %f rad/s", this->omega_max_abs);
     RCLCPP_INFO(this->get_logger(), "Solver settings: rho: %f, eps_dual: %f, eps_prim: %f, inf_norm_conv: %s", 
         this->solver_settings.rho, this->solver_settings.eps_dual, this->solver_settings.eps_prim, this->solver_settings.inf_norm_conv ? "true" : "false");
 
@@ -298,6 +285,24 @@ void SVSE_MHE_Node::imu_callback(const sensor_msgs::msg::Imu::SharedPtr msg)
 
     this->latest_imu_msg = msg;
     RCLCPP_DEBUG(this->get_logger(), "Received IMU data.");
+
+    // TO DO
+    RCLCPP_INFO(this->get_logger(), "TO DO: get IMU zero acclerations, check coordinates on IMU");
+
+    // get instantaneous accelerations
+    this->ax_b = msg->linear_acceleration.x; // x acceleration in m/s^2
+    this->ay_b = msg->linear_acceleration.y; // y acceleration in m/s^2
+
+    // clock off IMU feedback
+    this->imu_fbk_count++;
+    if (this->imu_fbk_count >= this->n_imu_fbk_cycles_per_iteration)
+    {
+        // reset count
+        this->imu_fbk_count = 0;
+
+        // call core function
+        this->core();
+    }
 }
 
 void SVSE_MHE_Node::wheel_fbk_callback(const control_msgs::msg::DynamicJointState::SharedPtr msg)
@@ -353,45 +358,12 @@ void SVSE_MHE_Node::wheel_fbk_callback(const control_msgs::msg::DynamicJointStat
     const double vl = ((wheel_velocities[1] + wheel_velocities[3]) / 2.0)*(this->wheel_diam / 2.0); // left wheels
 
     // total linear velocity
-    const double vx_b_k = (vr + vl) / 2.0; // average of right and left wheels
-
-    // rotational velocity
-    const double w_k = (vr - vl) / this->dist_between_wheels; 
-    
-    // filter wheel velocities
-    const double tau_f = this->wheel_fbk_filter_time_const;
-    const double dt = 1/this->wheel_fbk_freq;
-    const double vx_b_f_k = (1/(2*tau_f + dt))*((2*tau_f-dt)*this->vx_b_f_km1 + dt*(vx_b_k + this->vx_b_km1));
-
-    // differentiate wheel velocities
-    const double ax_b_f_k = (vx_b_f_k - this->vx_b_f_km1) / dt; // filtered body frame acceleration in x direction
-    const double ay_b_f_k = w_k * vx_b_f_k; // filtered body frame acceleration in y direction
-
-    // increment
-    this->vx_b_km1 = vx_b_k;
-    this->vx_b_f_km1 = vx_b_f_k;
-    this->ax_b_f_km1 = ax_b_f_k;
-    this->ay_b_f_km1 = ay_b_f_k;
+    this->vx_b = (vr + vl) / 2.0; // average of right and left wheels
 
     // store message
     this->latest_wheel_fbk_msg = msg;
 
-    RCLCPP_DEBUG_STREAM(this->get_logger(), "Wheel feedback received: "
-        << "vx_b_k = " << vx_b_k << ", "
-        << "w_k = " << w_k << ", "
-        << "ax_b_f_k = " << ax_b_f_k << ", "
-        << "ay_b_f_k = " << ay_b_f_k);
-
-    // clock off wheel feedback
-    this->wheel_fbk_count++;
-    if (this->wheel_fbk_count >= this->n_wheel_fbk_cycles_per_iteration)
-    {
-        // reset count
-        this->wheel_fbk_count = 0;
-
-        // call core function
-        this->core();
-    }
+    RCLCPP_DEBUG_STREAM(this->get_logger(), "Wheel feedback received: vx_b = " << this->vx_b);
 }
 
 void SVSE_MHE_Node::pose_callback(const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg)
@@ -468,7 +440,7 @@ void SVSE_MHE_Node::process_measurements()
     R_psi.makeCompressed();
 
     // max errors in cos(psi) and sin(psi)
-    const double psi_max_error = this->state_init.e_psi_max + this->imu_orientation_max_error + (this->omega_max_abs / this->imu_fbk_freq);
+    const double psi_max_error = this->state_init.e_psi_max + this->imu_orientation_max_error;
     const ZonoOpt::detail::Interval cos_psi_interval = sine_interval(psi, psi_max_error, true);
     const ZonoOpt::detail::Interval sin_psi_interval = sine_interval(psi, psi_max_error, false);
     const ZonoOpt::detail::Interval e_cos_psi_interval = cos_psi_interval - ZonoOpt::detail::Interval(c_psi, c_psi);
@@ -517,7 +489,7 @@ void SVSE_MHE_Node::process_measurements()
 
     // get global frame velocity as Point object
     Eigen::Vector2d v_b_k;
-    v_b_k << this->vx_b_f_km1, 0; // body frame velocity
+    v_b_k << this->vx_b, 0; // body frame velocity
     const ZonoOpt::Point P_v_b (v_b_k);
     const auto P_v_w = ZonoOpt::affine_map(P_v_b, R_psi);
     const ZonoOpt::Point P_v_w_pt = *dynamic_cast<const ZonoOpt::Point*>(P_v_w.get());
@@ -550,12 +522,10 @@ void SVSE_MHE_Node::process_measurements()
 
     // max errors in acceleration
     const ZonoOpt::detail::Interval e_ax_interval (
-        -this->wheel_velocity_max_error / this->loop_time - this->acceleration_model_uncertainty, 
-        +this->wheel_velocity_max_error / this->loop_time + this->acceleration_model_uncertainty
+        -this->acceleration_max_uncertainty, this->acceleration_max_uncertainty
     );
     const ZonoOpt::detail::Interval e_ay_interval (
-        -this->wheel_velocity_max_error / this->dist_between_wheels - this->acceleration_model_uncertainty, 
-        this->wheel_velocity_max_error / this->dist_between_wheels + this->acceleration_model_uncertainty
+        -this->acceleration_max_uncertainty, this->acceleration_max_uncertainty
     );
 
     // max acceleration errors in global frame
@@ -568,7 +538,7 @@ void SVSE_MHE_Node::process_measurements()
 
     // get global frame acceleration as Point object
     Eigen::Vector2d a_b_k;
-    a_b_k << this->ax_b_f_km1, this->ay_b_f_km1; // body frame acceleration
+    a_b_k << this->ax_b, this->ay_b; // body frame acceleration
     const ZonoOpt::Point P_a_b (a_b_k);
     const auto P_a_w = ZonoOpt::affine_map(P_a_b, R_psi);
 
