@@ -19,7 +19,7 @@
     wheel_velocity_name: "velocity"
     wheel_velocity_max_error: 0.05 # max error for wheel velocity [m/s]
     acceleration_model_uncertainty: 4.5 # additive acceleration uncertainty to account for model error / change in acceleration between samples [m/s^2]
-    eps_uncertainty_factor: 0.001 # minimum uncertainty as fraction of max uncertainty for numerical stability
+    eps_wheel_velocity: 0.001 # min wheel velocity uncertainty, >0 for numerical reasons [m/s]
     wheel_diam: 0.084 # m
     dist_between_wheels: 0.233 # m
     pose_topic: "/mocap/noisy_pose"

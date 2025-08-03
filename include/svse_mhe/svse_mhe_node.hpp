@@ -166,7 +166,7 @@ class SVSE_MHE_Node : public rclcpp::Node
         std::string rr_wheel_name = "rr_wheel_joint"; // rear right wheel
         std::string wheel_velocity_name = "velocity"; // name of the wheel velocity in dynamic joint states
         double wheel_velocity_max_error = 0;
-        double eps_uncertainty_factor = 1e-3; // minimum uncertainty as fraction of max uncertainty for numerical stability
+        double eps_wheel_velocity = 1e-3; // minimum uncertainty as fraction of max uncertainty for numerical stability
         double acceleration_model_uncertainty = 0.0; // additive uncertainty to account for model error [m/s^2]
         int horizon = 15; // mhe horizon 
         int n_sides_circle = 8; // number of sides for the circle approximation
