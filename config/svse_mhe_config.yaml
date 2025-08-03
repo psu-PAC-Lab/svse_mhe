@@ -16,9 +16,9 @@
       rl: "rl_wheel_joint"
       rr: "rr_wheel_joint"
     wheel_velocity_name: "velocity"
-    wheel_velocity_max_error: 0.1 # max error for wheel velocity [m/s]
+    wheel_velocity_max_error: 0.25 # max error for wheel velocity (includes uncertainty due to sampling) [m/s]
     eps_wheel_velocity: 0.001 # min wheel velocity uncertainty, >0 for numerical reasons [m/s]
-    acceleration_max_uncertainty: 3.0 # additive acceleration uncertainty to account for model error (including discrete time dynamics)
+    acceleration_max_uncertainty: 3.0 # additive acceleration uncertainty (including discrete time dynamics) [m/s^2]
     wheel_diam: 0.084 # m
     pose_topic: "/mocap/noisy_pose"
     svse_topic: "svse"

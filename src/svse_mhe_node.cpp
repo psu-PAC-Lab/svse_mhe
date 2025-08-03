@@ -321,9 +321,6 @@ void SVSE_MHE_Node::imu_callback(const sensor_msgs::msg::Imu::SharedPtr msg)
         return;
     }
 
-    // TO DO
-    RCLCPP_WARN(this->get_logger(), "TO DO: check coordinates on IMU");
-
     // get instantaneous accelerations
     this->ax_b = msg->linear_acceleration.x - this->delta_ax_b; // x acceleration in m/s^2
     this->ay_b = msg->linear_acceleration.y - this->delta_ay_b; // y acceleration in m/s^2
