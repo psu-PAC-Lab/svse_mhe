@@ -272,7 +272,7 @@ class SVSE_MHE_Node : public rclcpp::Node
             return std::atan2(2.0 * (q.z * q.w + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z));
         }
 
-        static ZonoOpt::detail::Interval sine_interval(double psi, double e_psi, bool use_cosine = false)
+        static ZonoOpt::Interval sine_interval(double psi, double e_psi, bool use_cosine = false)
         {
             // make sure psi in [-pi, pi]
             while (psi < -M_PI || psi > M_PI)
@@ -343,7 +343,7 @@ class SVSE_MHE_Node : public rclcpp::Node
             }
 
             // return interval
-            return ZonoOpt::detail::Interval(trig_psi_min, trig_psi_max);
+            return ZonoOpt::Interval(trig_psi_min, trig_psi_max);
         }
 };
 

@@ -14,16 +14,20 @@ find_package(rclcpp REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(zono_msgs REQUIRED)
 find_package(control_msgs REQUIRED)
+find_package(Eigen3 REQUIRED)
+
+# ZonoOpt dependency
+add_subdirectory(extern/ZonoOpt)
 
 # add executable
 add_executable(svse_mhe
   src/svse_mhe_node.cpp
 )
 
+target_link_libraries(svse_mhe ZonoOpt Eigen3::Eigen)
+
 target_include_directories(svse_mhe PUBLIC
   include/svse_mhe
-  extern/ZonoOpt-dev-internal/include
-  extern/ZonoOpt-dev-internal/extern/eigen
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>
 )

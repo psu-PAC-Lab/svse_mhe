@@ -186,7 +186,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
         x_min_eigen(i) = x_min_vec[i];
         x_max_eigen(i) = x_max_vec[i];
     }
-    this->S = ZonoOpt::interval_2_zono(x_min_eigen, x_max_eigen);
+    this->S = ZonoOpt::interval_2_zono(ZonoOpt::Box(x_min_eigen, x_max_eigen));
 
     // log
     RCLCPP_INFO_STREAM(this->get_logger(), "Feasible set S: \n" << *this->S);
@@ -265,7 +265,7 @@ void SVSE_MHE_Node::core()
         
         try
         {
-            this->Z_mN = this->Z_mN->bounding_box();
+            this->Z_mN = ZonoOpt::interval_2_zono(this->Z_mN->bounding_box());
         }
         catch (std::exception& e)
         {
@@ -474,10 +474,10 @@ void SVSE_MHE_Node::process_measurements()
 
     // max errors in cos(psi) and sin(psi)
     const double psi_max_error = this->state_init.e_psi_max + this->imu_orientation_max_error;
-    const ZonoOpt::detail::Interval cos_psi_interval = sine_interval(psi, psi_max_error, true);
-    const ZonoOpt::detail::Interval sin_psi_interval = sine_interval(psi, psi_max_error, false);
-    const ZonoOpt::detail::Interval e_cos_psi_interval = cos_psi_interval - ZonoOpt::detail::Interval(c_psi, c_psi);
-    const ZonoOpt::detail::Interval e_sin_psi_interval = sin_psi_interval - ZonoOpt::detail::Interval(s_psi, s_psi);
+    const ZonoOpt::Interval cos_psi_interval = sine_interval(psi, psi_max_error, true);
+    const ZonoOpt::Interval sin_psi_interval = sine_interval(psi, psi_max_error, false);
+    const ZonoOpt::Interval e_cos_psi_interval = cos_psi_interval - ZonoOpt::Interval(c_psi, c_psi);
+    const ZonoOpt::Interval e_sin_psi_interval = sin_psi_interval - ZonoOpt::Interval(s_psi, s_psi);
 
 
     /* POSITION */
@@ -505,20 +505,20 @@ void SVSE_MHE_Node::process_measurements()
     /* VELOCITY */
 
     // max errors in velocity
-    const ZonoOpt::detail::Interval evx_interval (
+    const ZonoOpt::Interval evx_interval (
         -this->wheel_velocity_max_error, this->wheel_velocity_max_error
     );
-    const ZonoOpt::detail::Interval evy_interval (
+    const ZonoOpt::Interval evy_interval (
         -this->eps_wheel_velocity, this->eps_wheel_velocity
     );
 
     // max velocity errors in global frame
-    const ZonoOpt::detail::Interval e_xdot_interval = e_cos_psi_interval * evx_interval - e_sin_psi_interval * evy_interval;
-    const ZonoOpt::detail::Interval e_ydot_interval = e_sin_psi_interval * evx_interval + e_cos_psi_interval * evy_interval;
+    const ZonoOpt::Interval e_xdot_interval = e_cos_psi_interval * evx_interval - e_sin_psi_interval * evy_interval;
+    const ZonoOpt::Interval e_ydot_interval = e_sin_psi_interval * evx_interval + e_cos_psi_interval * evy_interval;
     Eigen::Vector2d e_v_min, e_v_max;
     e_v_min << e_xdot_interval.get_y_min(), e_ydot_interval.get_y_min();
     e_v_max << e_xdot_interval.get_y_max(), e_ydot_interval.get_y_max();
-    const auto E_v = ZonoOpt::interval_2_zono(e_v_min, e_v_max);
+    const auto E_v = ZonoOpt::interval_2_zono(ZonoOpt::Box(e_v_min, e_v_max));
 
     // get global frame velocity as Point object
     Eigen::Vector2d v_b_k;
@@ -531,7 +531,7 @@ void SVSE_MHE_Node::process_measurements()
     Eigen::Vector2d e_v_b_min, e_v_b_max;
     e_v_b_min << evx_interval.get_y_min(), evy_interval.get_y_min();
     e_v_b_max << evx_interval.get_y_max(), evy_interval.get_y_max();
-    const auto V_v_b = ZonoOpt::interval_2_zono(e_v_b_min, e_v_b_max);
+    const auto V_v_b = ZonoOpt::interval_2_zono(ZonoOpt::Box(e_v_b_min, e_v_b_max));
 
     // world frame velocity uncertainty set
     const auto V_v_w = ZonoOpt::minkowski_sum(*ZonoOpt::affine_map(*V_v_b, R_psi), *E_v);
@@ -554,20 +554,20 @@ void SVSE_MHE_Node::process_measurements()
     /* ACCELERATION */
 
     // max errors in acceleration
-    const ZonoOpt::detail::Interval e_ax_interval (
+    const ZonoOpt::Interval e_ax_interval (
         -this->acceleration_max_uncertainty, this->acceleration_max_uncertainty
     );
-    const ZonoOpt::detail::Interval e_ay_interval (
+    const ZonoOpt::Interval e_ay_interval (
         -this->acceleration_max_uncertainty, this->acceleration_max_uncertainty
     );
 
     // max acceleration errors in global frame
-    const ZonoOpt::detail::Interval e_xddot_interval = e_cos_psi_interval * e_ax_interval - e_sin_psi_interval * e_ay_interval;
-    const ZonoOpt::detail::Interval e_yddot_interval = e_sin_psi_interval * e_ax_interval + e_cos_psi_interval * e_ay_interval;
+    const ZonoOpt::Interval e_xddot_interval = e_cos_psi_interval * e_ax_interval - e_sin_psi_interval * e_ay_interval;
+    const ZonoOpt::Interval e_yddot_interval = e_sin_psi_interval * e_ax_interval + e_cos_psi_interval * e_ay_interval;
     Eigen::Vector2d e_a_min, e_a_max;
     e_a_min << e_xddot_interval.get_y_min(), e_yddot_interval.get_y_min();
     e_a_max << e_xddot_interval.get_y_max(), e_yddot_interval.get_y_max();
-    const auto E_a = ZonoOpt::interval_2_zono(e_a_min, e_a_max);
+    const auto E_a = ZonoOpt::interval_2_zono(ZonoOpt::Box(e_a_min, e_a_max));
 
     // get global frame acceleration as Point object
     Eigen::Vector2d a_b_k;
@@ -582,7 +582,7 @@ void SVSE_MHE_Node::process_measurements()
     Eigen::Vector2d e_a_b_min, e_a_b_max;
     e_a_b_min << e_ax_interval.get_y_min(), e_ay_interval.get_y_min();
     e_a_b_max << e_ax_interval.get_y_max(), e_ay_interval.get_y_max();
-    const auto W_b = ZonoOpt::interval_2_zono(e_a_b_min, e_a_b_max);
+    const auto W_b = ZonoOpt::interval_2_zono(ZonoOpt::Box(e_a_b_min, e_a_b_max));
 
     // world frame acceleration uncertainty set
     const auto W_w = ZonoOpt::minkowski_sum(*ZonoOpt::affine_map(*W_b, R_psi), *E_a);
