@@ -21,7 +21,6 @@
 #include "zono_msgs/msg/point_stamped.hpp"
 #include "control_msgs/msg/dynamic_joint_state.hpp"
 
-#define zono_float double
 #include "ZonoOpt.hpp"
 
 using namespace std::chrono_literals;
