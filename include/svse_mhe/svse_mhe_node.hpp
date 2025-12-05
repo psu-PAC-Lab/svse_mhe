@@ -92,7 +92,7 @@ public:
 
     void push(MeasurementZono&& measurement)
     {
-        if (this->data.size() >= this->size)
+        if (static_cast<int>(this->data.size()) >= this->size)
         {
             this->data.erase(this->data.begin());
         }
