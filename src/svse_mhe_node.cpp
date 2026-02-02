@@ -51,8 +51,8 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<double>("solver_settings.eps_dual", this->solver_settings.eps_dual);
     this->declare_parameter<double>("solver_settings.eps_prim", this->solver_settings.eps_prim);
     this->declare_parameter<bool>("solver_settings.inf_norm_conv", this->solver_settings.inf_norm_conv);
-    this->declare_parameter<std::string>("solver_info_topic", "solver_info");
-    this->declare_parameter<std::string>("reach_time_topic", "reach_time");
+    this->declare_parameter<std::string>("solver_info_topic", this->solver_info_topic);
+    this->declare_parameter<std::string>("reach_time_topic", this->reach_time_topic);
 
     // get parameters
     this->get_parameter("n_imu_fbk_cycles_per_iteration", this->n_imu_fbk_cycles_per_iteration);
