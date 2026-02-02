@@ -19,7 +19,9 @@
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 #include "zono_msgs/msg/conzono_stamped.hpp"
 #include "zono_msgs/msg/point_stamped.hpp"
+#include "zono_msgs/msg/opt_solution.hpp"
 #include "control_msgs/msg/dynamic_joint_state.hpp"
+#include "std_msgs/msg/float64.hpp"
 
 #include "ZonoOpt.hpp"
 
@@ -140,12 +142,15 @@ class SVSE_MHE_Node : public rclcpp::Node
         rclcpp::Publisher<zono_msgs::msg::ConzonoStamped>::SharedPtr svse_pub;
         rclcpp::Publisher<zono_msgs::msg::PointStamped>::SharedPtr mhe_pub;
         rclcpp::Publisher<zono_msgs::msg::PointStamped>::SharedPtr msmt_pub;
+        rclcpp::Publisher<zono_msgs::msg::OptSolution>::SharedPtr solver_info_pub;
+        rclcpp::Publisher<std_msgs::msg::Float64>::SharedPtr reach_time_pub;
 
         // publish functions
         void publish_svse(const std_msgs::msg::Header& header) const;
         void publish_mhe(const std_msgs::msg::Header& header) const;
         void publish_msmt(const std_msgs::msg::Header& header) const;
-
+        void publish_solver_info(const ZonoOpt::OptSolution& sol) const;
+        
         // parameters
         int n_imu_fbk_cycles_per_iteration = 1; // number of wheel feedback cycles per iteration
         StateInit state_init;
@@ -158,6 +163,8 @@ class SVSE_MHE_Node : public rclcpp::Node
         std::string svse_topic = "svse";
         std::string mhe_topic = "mhe";
         std::string msmt_logging_topic = "msmt"; // topic for publishing measurement messages
+        std::string solver_info_topic = "solver_info"; // topic for publishing solver info
+        std::string reach_time_topic = "reach_time"; // topic for publishing reach time
         std::string fl_wheel_name = "fl_wheel_joint"; // front left wheel name
         std::string fr_wheel_name = "fr_wheel_joint"; // front right wheel
         std::string rl_wheel_name = "rl_wheel_joint"; // rear left wheel name
