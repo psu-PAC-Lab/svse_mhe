@@ -24,6 +24,8 @@
     svse_topic: "svse"
     mhe_topic: "mhe"
     msmt_logging_topic: "msmt_log"
+    solver_info_topic: "solver_info"
+    reach_time_topic: "reach_time"
     Pinv_mN_diag: [0., 0., 0., 0.]
     state_init:
       psi: 0.0 # rad

@@ -51,6 +51,8 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<double>("solver_settings.eps_dual", this->solver_settings.eps_dual);
     this->declare_parameter<double>("solver_settings.eps_prim", this->solver_settings.eps_prim);
     this->declare_parameter<bool>("solver_settings.inf_norm_conv", this->solver_settings.inf_norm_conv);
+    this->declare_parameter<std::string>("solver_info_topic", this->solver_info_topic);
+    this->declare_parameter<std::string>("reach_time_topic", this->reach_time_topic);
 
     // get parameters
     this->get_parameter("n_imu_fbk_cycles_per_iteration", this->n_imu_fbk_cycles_per_iteration);
@@ -74,6 +76,8 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->get_parameter("svse_topic", this->svse_topic);
     this->get_parameter("mhe_topic", this->mhe_topic);
     this->get_parameter("msmt_logging_topic", this->msmt_logging_topic);
+    this->get_parameter("solver_info_topic", this->solver_info_topic);
+    this->get_parameter("reach_time_topic", this->reach_time_topic);
     this->get_parameter("state_init.psi", this->state_init.psi);
     this->get_parameter("state_init.e_psi_max", this->state_init.e_psi_max);
     this->get_parameter("wheel_diam", this->wheel_diam);
@@ -117,6 +121,8 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     RCLCPP_INFO(this->get_logger(), "SVSE topic: %s", this->svse_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "MHE topic: %s", this->mhe_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Measurement logging topic: %s", this->msmt_logging_topic.c_str());
+    RCLCPP_INFO(this->get_logger(), "Solver info topic: %s", this->solver_info_topic.c_str());
+    RCLCPP_INFO(this->get_logger(), "Reach time topic: %s", this->reach_time_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Heading init: %f", this->state_init.psi);
     RCLCPP_INFO(this->get_logger(), "Heading init max error: %f", this->state_init.e_psi_max);
     RCLCPP_INFO(this->get_logger(), "Wheel diameter: %f m", this->wheel_diam);
@@ -135,6 +141,9 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->svse_pub = this->create_publisher<zono_msgs::msg::ConzonoStamped>(this->svse_topic, 10);
     this->mhe_pub = this->create_publisher<zono_msgs::msg::PointStamped>(this->mhe_topic, 10);
     this->msmt_pub = this->create_publisher<zono_msgs::msg::PointStamped>(this->msmt_logging_topic, 10);
+    this->solver_info_pub = this->create_publisher<zono_msgs::msg::OptSolution>(this->solver_info_topic, 10);
+    this->reach_time_pub = this->create_publisher<std_msgs::msg::Float64>(this->reach_time_topic, 10);
+
 
     // initialize buffers
     this->Bu_buffer.init(this->horizon+1); // buffer size for inputs B*u
@@ -604,6 +613,9 @@ void SVSE_MHE_Node::process_measurements()
 
 void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_resolution_clock>& start_time)
 {
+    // start timer
+    const auto start = std::chrono::high_resolution_clock::now();
+
     // build SVSE / MHE, implementation follows from mhe_example.py in ZonoOpt
 
     // number of time steps
@@ -717,6 +729,9 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
         q(i) = q_vec[i];
     }
 
+    // stop timer
+    const auto end = std::chrono::high_resolution_clock::now();
+
     // solve
     ZonoOpt::OptSolution sol;
     ZonoOpt::OptSettings settings = this->solver_settings;
@@ -741,7 +756,33 @@ void SVSE_MHE_Node::svse_mhe(const std::chrono::time_point<std::chrono::high_res
     }
     this->converged = sol.converged;
     this->admm_iter = sol.iter;
+
+    // publish reach time
+    const double reach_time = 1e-6 * static_cast<double>(
+            std::chrono::duration_cast<std::chrono::microseconds>(end - start).count());
+    auto reach_time_msg = std_msgs::msg::Float64();
+    reach_time_msg.data = reach_time;
+    this->reach_time_pub->publish(reach_time_msg);
+
+    // publish solver info
+    publish_solver_info(sol);
 }
 
+void SVSE_MHE_Node::publish_solver_info(const ZonoOpt::OptSolution& sol) const
+{
+    zono_msgs::msg::OptSolution sol_msg;
 
-
+    vector_2_msg(sol.z, sol_msg.z);
+    sol_msg.j = sol.J;
+    sol_msg.run_time = sol.run_time;
+    sol_msg.startup_time = sol.startup_time;
+    sol_msg.iter = static_cast<int32_t>(sol.iter);
+    sol_msg.converged = sol.converged;
+    sol_msg.infeasible = sol.infeasible;
+    vector_2_msg(sol.x, sol_msg.x);
+    vector_2_msg(sol.u, sol_msg.u);
+    sol_msg.primal_residual = sol.primal_residual;
+    sol_msg.dual_residual = sol.dual_residual;
+    
+    this->solver_info_pub->publish(sol_msg);
+}
