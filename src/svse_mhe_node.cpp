@@ -36,6 +36,9 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<std::string>("svse_topic", this->svse_topic);
     this->declare_parameter<std::string>("mhe_topic", this->mhe_topic);
     this->declare_parameter<std::string>("msmt_logging_topic", this->msmt_logging_topic);
+    this->declare_parameter<std::string>("solver_info_topic", this->solver_info_topic);
+    this->declare_parameter<std::string>("reach_time_topic", this->reach_time_topic);
+    this->declare_parameter<std::string>("bounding_box_time_topic", this->bounding_box_time_topic);
     this->declare_parameter<double>("state_init.psi", this->state_init.psi);
     this->declare_parameter<double>("state_init.e_psi_max", this->state_init.e_psi_max);
     this->declare_parameter<double>("state_limits.x.min", 0.0);
@@ -51,8 +54,6 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->declare_parameter<double>("solver_settings.eps_dual", this->solver_settings.eps_dual);
     this->declare_parameter<double>("solver_settings.eps_prim", this->solver_settings.eps_prim);
     this->declare_parameter<bool>("solver_settings.inf_norm_conv", this->solver_settings.inf_norm_conv);
-    this->declare_parameter<std::string>("solver_info_topic", this->solver_info_topic);
-    this->declare_parameter<std::string>("reach_time_topic", this->reach_time_topic);
 
     // get parameters
     this->get_parameter("n_imu_fbk_cycles_per_iteration", this->n_imu_fbk_cycles_per_iteration);
@@ -78,6 +79,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->get_parameter("msmt_logging_topic", this->msmt_logging_topic);
     this->get_parameter("solver_info_topic", this->solver_info_topic);
     this->get_parameter("reach_time_topic", this->reach_time_topic);
+    this->get_parameter("bounding_box_time_topic", this->bounding_box_time_topic);
     this->get_parameter("state_init.psi", this->state_init.psi);
     this->get_parameter("state_init.e_psi_max", this->state_init.e_psi_max);
     this->get_parameter("wheel_diam", this->wheel_diam);
@@ -123,6 +125,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     RCLCPP_INFO(this->get_logger(), "Measurement logging topic: %s", this->msmt_logging_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Solver info topic: %s", this->solver_info_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Reach time topic: %s", this->reach_time_topic.c_str());
+    RCLCPP_INFO(this->get_logger(), "Bounding box time topic: %s", this->bounding_box_time_topic.c_str());
     RCLCPP_INFO(this->get_logger(), "Heading init: %f", this->state_init.psi);
     RCLCPP_INFO(this->get_logger(), "Heading init max error: %f", this->state_init.e_psi_max);
     RCLCPP_INFO(this->get_logger(), "Wheel diameter: %f m", this->wheel_diam);
@@ -143,7 +146,7 @@ SVSE_MHE_Node::SVSE_MHE_Node() : Node("svse_mhe")
     this->msmt_pub = this->create_publisher<zono_msgs::msg::PointStamped>(this->msmt_logging_topic, 10);
     this->solver_info_pub = this->create_publisher<zono_msgs::msg::OptSolution>(this->solver_info_topic, 10);
     this->reach_time_pub = this->create_publisher<std_msgs::msg::Float64>(this->reach_time_topic, 10);
-
+    this->bounding_box_time_pub = this->create_publisher<std_msgs::msg::Float64>(this->bounding_box_time_topic, 10);
 
     // initialize buffers
     this->Bu_buffer.init(this->horizon+1); // buffer size for inputs B*u
@@ -271,6 +274,8 @@ void SVSE_MHE_Node::core()
     {
         // compute bounding box
         RCLCPP_INFO(this->get_logger(), "Computing bounding box approximation...");
+
+        auto start = std::chrono::high_resolution_clock::now(); // bounding box time
         
         try
         {
@@ -281,6 +286,16 @@ void SVSE_MHE_Node::core()
             RCLCPP_ERROR(this->get_logger(), "Error computing bounding box: %s", e.what());
             return;
         }
+
+        auto end =  std::chrono::high_resolution_clock::now(); // bounding box time
+
+        // publish bounding box time
+        const double bb_time = 1e-6 * static_cast<double>(
+                std::chrono::duration_cast<std::chrono::microseconds>(end - start).count());
+        auto bb_time_msg = std_msgs::msg::Float64();
+        bb_time_msg.data = bb_time;
+        this->bounding_box_time_pub->publish(bb_time_msg);
+        
 
         RCLCPP_INFO_STREAM(this->get_logger(), "Bounding box approximation computed, Z_mN = \n" << *this->Z_mN);
     }

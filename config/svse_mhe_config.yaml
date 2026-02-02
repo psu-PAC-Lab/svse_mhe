@@ -26,6 +26,7 @@
     msmt_logging_topic: "msmt_log"
     solver_info_topic: "solver_info"
     reach_time_topic: "reach_time"
+    bounding_box_time_topic: "bounding_box_time"
     Pinv_mN_diag: [0., 0., 0., 0.]
     state_init:
       psi: 0.0 # rad

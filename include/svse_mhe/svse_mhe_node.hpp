@@ -144,6 +144,7 @@ class SVSE_MHE_Node : public rclcpp::Node
         rclcpp::Publisher<zono_msgs::msg::PointStamped>::SharedPtr msmt_pub;
         rclcpp::Publisher<zono_msgs::msg::OptSolution>::SharedPtr solver_info_pub;
         rclcpp::Publisher<std_msgs::msg::Float64>::SharedPtr reach_time_pub;
+        rclcpp::Publisher<std_msgs::msg::Float64>::SharedPtr bounding_box_time_pub;
 
         // publish functions
         void publish_svse(const std_msgs::msg::Header& header) const;
@@ -165,6 +166,7 @@ class SVSE_MHE_Node : public rclcpp::Node
         std::string msmt_logging_topic = "msmt"; // topic for publishing measurement messages
         std::string solver_info_topic = "solver_info"; // topic for publishing solver info
         std::string reach_time_topic = "reach_time"; // topic for publishing reach time
+        std::string bounding_box_time_topic = "bounding_box_time"; // topic for publishing bounding box computation time
         std::string fl_wheel_name = "fl_wheel_joint"; // front left wheel name
         std::string fr_wheel_name = "fr_wheel_joint"; // front right wheel
         std::string rl_wheel_name = "rl_wheel_joint"; // rear left wheel name
